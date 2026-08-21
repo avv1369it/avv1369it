@@ -2,23 +2,29 @@
 
 ### ✨ Обо мне за 5 секунд ✨
 
-* 🎓 Образование:
+* 🎓 Образование / Education:
   --------------------------
+* Skill Factory: Курс «Профессия Data Science (DS+ML engineer)» (2022–2025).
 * ГАНиГ им И.М. Губкина: 1992-1997 - Разработка и эксплуатация нефтяных и газовых месторождений (горный инженер);
 
-### 📚 Проекты 📚
+### 💡 Основные компетенции / Technical Skills💡
 ----------------------------
-* NaN
+* Languages & DB: Python, SQL ...
+* Libraries: Pandas, Polars, NumPy, Scikit-learn, Matplotlib, Seaborn, Plotly ...
+* Processes: Data Cleaning, EDA, Feature Engineering, Data Visualisation ...
+* ML: Scikit-learn, XGBoost, Lightgbm, Catboost ...
+* Deep learning: Torch, Tensorflow.
 
-### 💡 Основные компетенции 💡
+### 📚 Проекты / Projects
 ----------------------------
-- Инструменты: Python, SQL
-- Skills: Data Cleaning, Data Visualisation
+* [Учебные проекты:](https://github.com/avv1369it/Data_Science_School)
 
-### ⚡️ В настоящее время ⚡️
+###  🎯 Ключевые интересы / Key interests
 ----------------------------
-* Skill Factory: 2022-Н/В - Студент курса Data Science. 
+* ⏱ Временные ряды
+* 🔬 ML в финансах
+* * 💼 Алгоритмический трейдинг
 
-### 🙌🏻 Свяжись со мной
+### 🙌🏻 Свяжись со мной / Get in touch with me
 ----------------------------
 * avv1369it@yandex.ru
