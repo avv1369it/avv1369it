@@ -1,0 +1,146 @@
+-- Elliott waves (auto), indicator for the price chart.
+-- ZigZag by ATR -> search for 5-wave impulse (1-2-3-4-5) and 3-wave correction (A-B-C).
+-- Impulse: blue line, correction: orange line, other zigzag legs: gray thin line.
+-- Marking is formal (rules only), a leg is drawn after its end pivot is confirmed (ATR reversal).
+-- Not a trading signal.
+
+Settings = {
+    Name = "ElliottWaves",
+    ['1. ATR period']          = 14,
+    ['2. ATR multiplier']      = 3,    -- reversal size in ATR; bigger = larger waves
+    ['3. Chart tag for labels'] = "",  -- chart identifier (see price chart settings) to show 1-5 / A-B-C labels; empty = no labels
+    line = {
+        { Name = "ZigZag",     Type = TYPE_LINE, Width = 1, Color = RGB(150, 150, 150) },
+        { Name = "Impulse",    Type = TYPE_LINE, Width = 3, Color = RGB(0, 90, 255) },
+        { Name = "Correction", Type = TYPE_LINE, Width = 3, Color = RGB(255, 140, 0) },
+    }
+}
+
+local period, mult, tag = 14, 3, ""
+local P, atr, dir, ext, hi, lo
+local lastUsed, pending
+local started = false
+
+local function say(t) pcall(message, "Elliott: " .. t, 1) end
+
+local function reset()
+    P, atr, dir = {}, nil, 0
+    ext = nil
+    hi, lo = nil, nil
+    lastUsed, pending = 0, nil
+    if tag ~= "" then pcall(DelAllLabels, tag) end
+end
+
+local function seg(series, a, b)
+    local n = b.i - a.i
+    if n <= 0 then return end
+    for k = a.i, b.i do
+        SetValue(k, series, a.p + (b.p - a.p) * (k - a.i) / n)
+    end
+end
+
+local function label(pv, text, above)
+    if tag == "" then return end
+    local t = T(pv.i)
+    pcall(AddLabel, tag, {
+        TEXT = text,
+        YVALUE = pv.p,
+        DATE = t.year * 10000 + t.month * 100 + t.day,
+        TIME = t.hour * 10000 + t.min * 100 + t.sec,
+        ALIGNMENT = above and "TOP" or "BOTTOM",
+        R = 0, G = 0, B = 0,
+        FONT_FACE_NAME = "Arial", FONT_HEIGHT = 12,
+    })
+end
+
+local function isHigh(pv) return pv.t == "H" end
+
+local function onPivot()
+    local n = #P
+    local pv = P[n]
+    seg(1, P[n - 1] or pv, pv)
+
+    if pending and n == pending.k + 3 then
+        local s, q = pending.s, { P[n - 3], P[n - 2], P[n - 1], P[n] }
+        local ok = s * q[2].p < s * q[1].p and s * q[3].p > s * q[2].p
+            and s * q[3].p <= s * q[1].p and s * q[4].p < s * q[2].p
+        if ok then
+            for j = n - 3, n - 1 do seg(3, P[j], P[j + 1]) end
+            local names = { "A", "B", "C" }
+            for j = 2, 4 do label(q[j], names[j - 1], isHigh(q[j])) end
+            lastUsed = n
+        end
+        pending = nil
+        if ok then return end
+    end
+    if pending then return end
+
+    if n - 5 >= math.max(lastUsed, 1) then
+        local p = {}
+        for j = 0, 5 do p[j] = P[n - 5 + j] end
+        local s = (p[0].t == "L") and 1 or -1
+        local v = function(j) return s * p[j].p end
+        local w1, w3, w5 = v(1) - v(0), v(3) - v(2), v(5) - v(4)
+        if w1 > 0 and w3 > 0 and w5 > 0 and v(2) > v(0) and v(4) > v(1)
+            and v(3) > v(1) and v(5) > v(3) and w3 > math.min(w1, w5) then
+            for j = 0, 4 do seg(2, p[j], p[j + 1]) end
+            for j = 1, 5 do label(p[j], tostring(j), isHigh(p[j])) end
+            lastUsed = n
+            pending = { k = n, s = s }
+        end
+    end
+end
+
+local function addPivot(i, price, t)
+    P[#P + 1] = { i = i, p = price, t = t }
+    onPivot()
+end
+
+function Init()
+    local S = Settings
+    period = math.max(tonumber(S['1. ATR period']) or 14, 1)
+    mult = tonumber(S['2. ATR multiplier']) or 3
+    tag = tostring(S['3. Chart tag for labels'] or "")
+    started = false
+    return 3
+end
+
+function OnCalculate(index)
+    if index == 1 or not started then
+        started = true
+        reset()
+    end
+    if index < 2 then return nil, nil, nil end
+
+    local h, l, c1 = H(index), L(index), C(index - 1)
+    local tr = math.max(h - l, math.abs(h - c1), math.abs(l - c1))
+    atr = atr and (atr + (tr - atr) / period) or tr
+    local thr = atr * mult
+
+    if dir == 0 then
+        if not hi or h > hi.p then hi = { i = index, p = h } end
+        if not lo or l < lo.p then lo = { i = index, p = l } end
+        if h - lo.p >= thr and lo.i < index then
+            addPivot(lo.i, lo.p, "L")
+            dir, ext = 1, { i = index, p = h }
+        elseif hi.p - l >= thr and hi.i < index then
+            addPivot(hi.i, hi.p, "H")
+            dir, ext = -1, { i = index, p = l }
+        end
+    elseif dir == 1 then
+        if h > ext.p then
+            ext = { i = index, p = h }
+        elseif ext.p - l >= thr then
+            addPivot(ext.i, ext.p, "H")
+            dir, ext = -1, { i = index, p = l }
+        end
+    else
+        if l < ext.p then
+            ext = { i = index, p = l }
+        elseif h - ext.p >= thr then
+            addPivot(ext.i, ext.p, "L")
+            dir, ext = 1, { i = index, p = h }
+        end
+    end
+    return nil, nil, nil
+end
