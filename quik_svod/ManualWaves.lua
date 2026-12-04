@@ -79,7 +79,7 @@ end
 local function put(series, i, v)
     SetValue(i, series, v)
     drawn[series] = drawn[series] or {}
-    drawn[series][i] = true
+    drawn[series][i] = v
 end
 
 local function segment(series, a, b)
@@ -146,5 +146,7 @@ function OnCalculate(index)
             if not ok then say("error: " .. tostring(err)) end
         end
     end
-    return nil
+    local res = {}
+    for s = 1, nlines do res[s] = drawn[s] and drawn[s][index] or nil end
+    return table.unpack(res, 1, nlines)
 end

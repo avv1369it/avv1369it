@@ -82,17 +82,22 @@ end
 
 local function reset()
     P, atr, dir = {}, nil, 0
+    vals = { {}, {}, {} }
     ext = nil
     hi, lo = nil, nil
     lastUsed, pending = 0, nil
     if tag ~= "" then pcall(DelAllLabels, tag) end
 end
 
+local vals = { {}, {}, {} }
+
 local function seg(series, a, b)
     local n = b.i - a.i
     if n <= 0 then return end
     for k = a.i, b.i do
-        SetValue(k, series, a.p + (b.p - a.p) * (k - a.i) / n)
+        local v = a.p + (b.p - a.p) * (k - a.i) / n
+        vals[series][k] = v
+        SetValue(k, series, v)
     end
 end
 
@@ -179,6 +184,7 @@ function OnCalculate(index)
         end
     end
     if index < firstBar then return nil, nil, nil end
+    local function out() return vals[1][index], vals[2][index], vals[3][index] end
 
     local h, l, c1 = H(index), L(index), C(index - 1)
     local tr = math.max(h - l, math.abs(h - c1), math.abs(l - c1))
@@ -210,5 +216,5 @@ function OnCalculate(index)
             dir, ext = 1, { i = index, p = h }
         end
     end
-    return nil, nil, nil
+    return out()
 end
