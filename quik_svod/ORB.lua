@@ -72,6 +72,7 @@ local times = 3
 local lines = times*5
 _G.Settings['0.0:Периоды']             = 'Указывать как строку вида 10:00'
 _G.Settings['0.1:Цель движения']       = 'Указывать как ширину зоны: 0.5 или 1.1 и т.д.'
+_G.Settings['0.2:Только текущий день (1/0)'] = 1
 _G.Settings['1:Начало']                = '10:00'
 _G.Settings['1:Окончание']             = '10:30'
 _G.Settings['1:Цель движения ЛОНГ']    = 0.5
@@ -97,6 +98,9 @@ local function Algo(settings)
 
     settings  = (settings or {})
 
+    local only_today  = tonumber(settings['0.2:Только текущий день (1/0)']) ~= 0
+    local cur_show    = true
+    local function SetR(...) if cur_show then SetRangeValue(...) end end
     local orb_times   = {}
     local line        = 1
     for i = 1, times do
@@ -156,6 +160,7 @@ local function Algo(settings)
                 return
             end
             if index == last_index then return end
+            cur_show = not only_today or get_day(index) == get_day(_G.Size())
             local day = get_day(index)
             if last_day ~= day then
                 out 		= {}
@@ -169,11 +174,11 @@ local function Algo(settings)
                 end
                 if hl_times[i] and orb_times[i] and orb_times[i].end_time == last_time then
                     out[orb_times[i].max_line] = hl_times[i].max
-                    SetRangeValue(orb_times[i].max_line, hl_times[i].start_index, index, hl_times[i].max)
+                    SetR(orb_times[i].max_line, hl_times[i].start_index, index, hl_times[i].max)
                     out[orb_times[i].min_line] = hl_times[i].min
-                    SetRangeValue(orb_times[i].min_line, hl_times[i].start_index, index, hl_times[i].min)
+                    SetR(orb_times[i].min_line, hl_times[i].start_index, index, hl_times[i].min)
                     out[orb_times[i].mid_line] = (hl_times[i].max + hl_times[i].min)/2
-                    SetRangeValue(orb_times[i].mid_line, hl_times[i].start_index, index, out[orb_times[i].mid_line])
+                    SetR(orb_times[i].mid_line, hl_times[i].start_index, index, out[orb_times[i].mid_line])
                     hl_times[i].end_time       = bar_time
 					if orb_times[i].l_target ~= 0 then
 						hl_times[i].range		   = hl_times[i].max - hl_times[i].min
@@ -190,12 +195,12 @@ local function Algo(settings)
 					if not hl_times[i].c_max and C(last_index) > hl_times[i].max and hl_times[i].t_max then
 						out[orb_times[i].tmax_line] = hl_times[i].t_max
 						hl_times[i].c_max = true
-						SetRangeValue(orb_times[i].tmax_line, hl_times[i].start_index, index, out[orb_times[i].tmax_line])
+						SetR(orb_times[i].tmax_line, hl_times[i].start_index, index, out[orb_times[i].tmax_line])
 					end
 					if not hl_times[i].c_min and C(last_index) < hl_times[i].min and hl_times[i].t_min then
 						out[orb_times[i].tmin_line] = hl_times[i].t_min
 						hl_times[i].c_min = true
-						SetRangeValue(orb_times[i].tmin_line, hl_times[i].start_index, index, out[orb_times[i].tmin_line])
+						SetR(orb_times[i].tmin_line, hl_times[i].start_index, index, out[orb_times[i].tmin_line])
 					end
 					if hl_times[i].t_max and C(last_index) > hl_times[i].t_max then
 						out[orb_times[i].tmax_line] = nil
@@ -223,6 +228,7 @@ local function Algo(settings)
             end
             return nil
         end
+        if not cur_show then return end
         return unpack(out, 1, lines)
     end
 end
