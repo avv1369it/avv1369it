@@ -166,7 +166,7 @@ function OnCalculate(index)
     if not started then
         started = true
         pickDegree()
-        say("chart tag = '" .. tag .. "'")
+        say("v3 (line per wave group), chart tag = '" .. tag .. "'")
         if tag == "" then say("set '1. Chart tag' (chart identifier) in the indicator settings") end
     end
     if tag ~= "" and index == Size() then
