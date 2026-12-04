@@ -25,8 +25,13 @@ Settings = {
     line = {},
 }
 for _, d in ipairs(DEGREES) do
-    table.insert(Settings.line, { Name = "Impulse " .. d.name,    Type = TYPE_LINE, Width = d.width, Color = RGB(0, 90, 255) })
-    table.insert(Settings.line, { Name = "Correction " .. d.name, Type = TYPE_LINE, Width = d.width, Color = RGB(255, 140, 0) })
+    -- QUIK joins separate parts of one line, so every wave group gets its own line (3 per kind, used in turn)
+    for k = 1, 3 do
+        table.insert(Settings.line, { Name = "Impulse " .. d.name .. " #" .. k, Type = TYPE_LINE, Width = d.width, Color = RGB(0, 90, 255) })
+    end
+    for k = 1, 3 do
+        table.insert(Settings.line, { Name = "Correction " .. d.name .. " #" .. k, Type = TYPE_LINE, Width = d.width, Color = RGB(255, 140, 0) })
+    end
 end
 
 local MAX_LABEL_ID = 500
@@ -114,14 +119,19 @@ local function scan()
     for _, q in ipairs(pts) do q.i = findBar(q.ts) end
 
     clearDrawn()
-    local impSeries, corSeries = 2 * degree - 1, 2 * degree
+    local base = (degree - 1) * 6
+    local runs, lastEnd = { I = 0, C = 0 }, { I = nil, C = nil }
     -- join only logical neighbours (0>1>2>3>4>5>A>B>C>1), so separate waves never get linked
     local NEXT = { ["0"] = "1", ["1"] = "2", ["2"] = "3", ["3"] = "4", ["4"] = "5",
                    ["5"] = "A", A = "B", B = "C", C = "1" }
     for k = 2, #pts do
         local a, b = pts[k - 1], pts[k]
         if NEXT[a.txt] == b.txt then
-            segment(b.kind == "I" and impSeries or corSeries, a, b)
+            local kind = b.kind
+            if lastEnd[kind] ~= a then runs[kind] = runs[kind] + 1 end
+            lastEnd[kind] = b
+            local series = base + (kind == "I" and 0 or 3) + (runs[kind] - 1) % 3 + 1
+            segment(series, a, b)
         end
     end
 
