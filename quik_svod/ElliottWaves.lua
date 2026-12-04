@@ -8,7 +8,8 @@ Settings = {
     Name = "ElliottWaves",
     ['1. ATR period']          = 0,    -- 0 = from the preset of the chart interval
     ['2. ATR multiplier']      = 0,    -- 0 = from the preset; reversal size in ATR, bigger = larger waves
-    ['3. Chart tag for labels'] = "",  -- chart identifier (see price chart settings) to show 1-5 / A-B-C labels; empty = no labels
+    ['3. Chart tag for labels'] = "",  -- chart identifier to show 1-5 / A-B-C labels; empty = no labels
+    ['4. Bars to analyze']     = 0,    -- 0 = from the preset; only the last N bars are marked
     line = {
         { Name = "ZigZag",     Type = TYPE_LINE, Width = 1, Color = RGB(150, 150, 150) },
         { Name = "Impulse",    Type = TYPE_LINE, Width = 3, Color = RGB(0, 90, 255) },
@@ -21,16 +22,17 @@ local function say(t) pcall(message, "Elliott: " .. t, 1) end
 -- Presets by chart interval (minutes; day = 1440, week = 10080, month = 43200): {ATR period, multiplier}.
 -- Starting values, not optimized: tune the multiplier on your instrument.
 local PRESETS = {
-    { max = 1,     name = "1 min",       period = 14, mult = 3.5 },
-    { max = 5,     name = "5 min",       period = 14, mult = 3 },
-    { max = 15,    name = "15 min",      period = 14, mult = 2.5 },
-    { max = 60,    name = "1 hour",      period = 14, mult = 2.5 },
-    { max = 240,   name = "4 hours",     period = 14, mult = 2.5 },
-    { max = 1440,  name = "day",         period = 14, mult = 2.5 },
-    { max = 10080, name = "week",        period = 10, mult = 2 },
-    { max = 1e9,   name = "month",       period = 6,  mult = 1.5 },
+    { max = 1,     name = "1 min",       period = 14, mult = 3.5, bars = 500 },
+    { max = 5,     name = "5 min",       period = 14, mult = 3, bars = 400 },
+    { max = 15,    name = "15 min",      period = 14, mult = 2.5, bars = 300 },
+    { max = 60,    name = "1 hour",      period = 14, mult = 2.5, bars = 250 },
+    { max = 240,   name = "4 hours",     period = 14, mult = 2.5, bars = 200 },
+    { max = 1440,  name = "day",         period = 14, mult = 2.5, bars = 200 },
+    { max = 10080, name = "week",        period = 10, mult = 2, bars = 150 },
+    { max = 1e9,   name = "month",       period = 6,  mult = 1.5, bars = 100 },
 }
-local userPeriod, userMult = 0, 0
+local userPeriod, userMult, userBars = 0, 0, 0
+local bars = 300
 local period, mult, tag = 14, 3, ""
 
 local function applyPreset()
@@ -41,7 +43,8 @@ local function applyPreset()
         if iv <= pr.max then
             period = userPeriod > 0 and userPeriod or pr.period
             mult = userMult > 0 and userMult or pr.mult
-            say(string.format("interval=%s -> preset %s: ATR period %s, multiplier %s", tostring(iv), pr.name, period, mult))
+            bars = userBars > 0 and userBars or pr.bars
+            say(string.format("interval=%s -> preset %s: ATR period %s, multiplier %s, last %s bars", tostring(iv), pr.name, period, mult, bars))
             return
         end
     end
@@ -49,6 +52,7 @@ end
 local P, atr, dir, ext, hi, lo
 local lastUsed, pending
 local started = false
+local firstBar = 2
 
 
 local function reset()
@@ -128,18 +132,20 @@ function Init()
     local S = Settings
     userPeriod = tonumber(S['1. ATR period']) or 0
     userMult = tonumber(S['2. ATR multiplier']) or 0
+    userBars = tonumber(S['4. Bars to analyze']) or 0
     tag = tostring(S['3. Chart tag for labels'] or "")
     started = false
     return 3
 end
 
 function OnCalculate(index)
-    if index == 1 or not started then
+    if not started then
         started = true
         applyPreset()
         reset()
+        firstBar = math.max(2, Size() - bars + 1)
     end
-    if index < 2 then return nil, nil, nil end
+    if index < firstBar then return nil, nil, nil end
 
     local h, l, c1 = H(index), L(index), C(index - 1)
     local tr = math.max(h - l, math.abs(h - c1), math.abs(l - c1))
