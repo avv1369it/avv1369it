@@ -10,6 +10,8 @@ Settings = {
     ['2. ATR multiplier']      = 0,    -- 0 = from the preset; reversal size in ATR, bigger = larger waves
     ['3. Chart tag for labels'] = "",  -- chart identifier to show 1-5 / A-B-C labels; empty = no labels
     ['4. Bars to analyze']     = 0,    -- 0 = from the preset; only the last N bars are marked
+    ['5. Start date DD.MM.YYYY'] = "", -- empty = last N bars; otherwise analysis starts from this date/time
+    ['6. Start time HH:MM']      = "00:00",
     line = {
         { Name = "ZigZag",     Type = TYPE_LINE, Width = 1, Color = RGB(150, 150, 150) },
         { Name = "Impulse",    Type = TYPE_LINE, Width = 3, Color = RGB(0, 90, 255) },
@@ -53,6 +55,29 @@ local P, atr, dir, ext, hi, lo
 local lastUsed, pending
 local started = false
 local firstBar = 2
+local startDate, startTime = "", "00:00"
+
+local function barTs(i)
+    local t = T(i)
+    return os.time({ year = t.year, month = t.month, day = t.day, hour = t.hour, min = t.min, sec = t.sec })
+end
+
+-- first bar not earlier than the user start date/time; nil if not set or invalid
+local function startBar()
+    local d, m, y = tostring(startDate):match("^(%d%d?)%.(%d%d?)%.(%d%d%d%d)$")
+    if not d then
+        if tostring(startDate) ~= "" then say("start date format must be DD.MM.YYYY, using last N bars") end
+        return nil
+    end
+    local hh, mm = tostring(startTime):match("^(%d%d?):(%d%d)$")
+    local ts = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = tonumber(hh) or 0, min = tonumber(mm) or 0, sec = 0 })
+    local lo, hi = 1, Size()
+    while lo < hi do
+        local mid = (lo + hi) // 2
+        if barTs(mid) < ts then lo = mid + 1 else hi = mid end
+    end
+    return lo
+end
 
 
 local function reset()
@@ -133,6 +158,8 @@ function Init()
     userPeriod = tonumber(S['1. ATR period']) or 0
     userMult = tonumber(S['2. ATR multiplier']) or 0
     userBars = tonumber(S['4. Bars to analyze']) or 0
+    startDate = tostring(S['5. Start date DD.MM.YYYY'] or "")
+    startTime = tostring(S['6. Start time HH:MM'] or "00:00")
     tag = tostring(S['3. Chart tag for labels'] or "")
     started = false
     return 3
@@ -143,7 +170,13 @@ function OnCalculate(index)
         started = true
         applyPreset()
         reset()
-        firstBar = math.max(2, Size() - bars + 1)
+        local sb = startBar()
+        if sb then
+            firstBar = math.max(2, sb)
+            say("analysis starts at bar " .. firstBar .. " (" .. startDate .. " " .. startTime .. ")")
+        else
+            firstBar = math.max(2, Size() - bars + 1)
+        end
     end
     if index < firstBar then return nil, nil, nil end
 
