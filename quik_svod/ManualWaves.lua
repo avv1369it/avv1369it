@@ -138,11 +138,20 @@ function Init()
     return nlines
 end
 
-local empty = {}
+function OnChangeSettings()
+    started = false
+    lastSig = nil
+    lastScan = -10
+end
+
 function OnCalculate(index)
+    -- read settings here as well: QUIK may apply edited values after Init
+    tag = tostring(Settings[TAG_NAME] or "")
+    restyle = (tonumber(Settings['2. Restyle labels (1/0)']) or 1) ~= 0
     if not started then
         started = true
         pickDegree()
+        say("chart tag = '" .. tag .. "'")
         if tag == "" then say("set '1. Chart tag' (chart identifier) in the indicator settings") end
     end
     if tag ~= "" and index == Size() then
