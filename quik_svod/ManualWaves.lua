@@ -110,14 +110,19 @@ local function scan()
         lastSig = sig
         say("labels on chart '" .. tag .. "': " .. total .. ", recognized (0-5, A-C): " .. #pts)
     end
-    table.sort(pts, function(x, y) return x.ts < y.ts end)
+    table.sort(pts, function(x, y) if x.ts ~= y.ts then return x.ts < y.ts end return x.id < y.id end)
     for _, q in ipairs(pts) do q.i = findBar(q.ts) end
 
     clearDrawn()
     local impSeries, corSeries = 2 * degree - 1, 2 * degree
+    -- join only logical neighbours (0>1>2>3>4>5>A>B>C>1), so separate waves never get linked
+    local NEXT = { ["0"] = "1", ["1"] = "2", ["2"] = "3", ["3"] = "4", ["4"] = "5",
+                   ["5"] = "A", A = "B", B = "C", C = "1" }
     for k = 2, #pts do
         local a, b = pts[k - 1], pts[k]
-        segment(b.kind == "I" and impSeries or corSeries, a, b)
+        if NEXT[a.txt] == b.txt then
+            segment(b.kind == "I" and impSeries or corSeries, a, b)
+        end
     end
 
     if restyle then
