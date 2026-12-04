@@ -34,6 +34,7 @@ local tag, restyle = "", true
 local degree, nlines = 1, #Settings.line
 local drawn = {}      -- [series] = { [index] = true }
 local lastScan = -10
+local lastSig = nil
 local started = false
 
 local function say(t) pcall(message, "ManualWaves: " .. t, 1) end
@@ -89,10 +90,11 @@ local function segment(series, a, b)
 end
 
 local function scan()
-    local pts = {}
+    local pts, total = {}, 0
     for id = 1, MAX_LABEL_ID do
         local ok, p = pcall(GetLabelParams, tag, id)
         if ok and type(p) == "table" then
+            total = total + 1
             local kind, txt = parseText(p.text or p.TEXT)
             local price, d, tm = tonumber(p.yvalue), tonumber(p.date), tonumber(p.time) or 0
             if kind and price and d then
@@ -102,6 +104,11 @@ local function scan()
                 pts[#pts + 1] = { id = id, kind = kind, txt = txt, p = price, ts = ts }
             end
         end
+    end
+    local sig = #pts .. ":" .. total
+    if sig ~= lastSig then
+        lastSig = sig
+        say("labels on chart '" .. tag .. "': " .. total .. ", recognized (0-5, A-C): " .. #pts)
     end
     table.sort(pts, function(x, y) return x.ts < y.ts end)
     for _, q in ipairs(pts) do q.i = findBar(q.ts) end
