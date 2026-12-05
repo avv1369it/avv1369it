@@ -8,7 +8,7 @@ local CLASS_CODE = "SPBFUT"
 local WATCH      = {}           -- e.g. { "SiH6", "BRG6", "RIH6" } (your contract codes)
 local TOP_N      = 30           -- used only when WATCH is empty
 local FULL_COLOR = 3.0          -- % move at which the color is strongest
-local REFRESH_MS = 2000
+local REFRESH_MS = 5000     -- update period, milliseconds
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
@@ -99,9 +99,11 @@ end
 
 local function draw()
     local rows = collect()
-    Clear(tid)
-    for i, r in ipairs(rows) do
-        local row = InsertRow(tid, -1)
+    -- update rows in place (no Clear) to avoid flicker
+    local have = GetTableSize(tid) or 0
+    for _ = have + 1, #rows do InsertRow(tid, -1) end
+    for row = have, #rows + 1, -1 do DeleteRow(tid, row) end
+    for row, r in ipairs(rows) do
         SetCell(tid, row, 1, r.sec)
         SetCell(tid, row, 2, name(CLASS_CODE, r.sec))
         SetCell(tid, row, 3, string.format("%.4g", r.last))
