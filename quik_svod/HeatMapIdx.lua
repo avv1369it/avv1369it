@@ -13,6 +13,7 @@ local REFRESH_MS = 5000     -- update period, milliseconds
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
+local warned = false
 local tid = nil
 
 local function num(class, sec, par)
@@ -60,14 +61,29 @@ local function collect()
         list = {}
         for code in s:gmatch("[^,]+") do list[#list + 1] = code end
     end
+    if #list == 0 and not warned then
+        warned = true
+        local found = {}
+        for cls in (getClassesList() or ""):gmatch("[^,]+") do
+            if cls:upper():find("IND") then found[#found + 1] = cls end
+        end
+        message("HeatMap: no securities in class " .. CLASS_CODE .. ". Index-like classes: " ..
+            table.concat(found, ","), 2)
+    end
     local rows = {}
     for _, sec in ipairs(list) do
         local last = num(CLASS_CODE, sec, "LAST")
+        if last == 0 then last = num(CLASS_CODE, sec, "CLOSEPRICE") end
+        if last == 0 then last = num(CLASS_CODE, sec, "LASTVALUE") end
         local val = num(CLASS_CODE, sec, "VALTODAY")
         if last > 0 and val >= MIN_TURNOVER then
             rows[#rows + 1] = {
                 sec = sec, last = last, val = val,
-                chg = num(CLASS_CODE, sec, "LASTCHANGE"),
+                chg = (function()
+                    local c = num(CLASS_CODE, sec, "LASTCHANGE")
+                    if c == 0 then c = num(CLASS_CODE, sec, "CHANGE") end
+                    return c
+                end)(),
             }
         end
     end
