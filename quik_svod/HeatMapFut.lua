@@ -6,7 +6,8 @@
 
 local CLASS_CODE = "SPBFUT"
 local WATCH      = {}           -- e.g. { "SiH6", "BRG6", "RIH6" } (your contract codes)
-local TOP_N      = 30           -- used only when WATCH is empty
+local TOP_N      = 40           -- total rows: half top gainers, half top losers (WATCH empty)
+local MIN_TURNOVER = 10000000   -- skip illiquid contracts (turnover below this)
 local FULL_COLOR = 3.0          -- % move at which the color is strongest
 local REFRESH_MS = 5000     -- update period, milliseconds
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
@@ -64,35 +65,29 @@ local function collect()
     local rows = {}
     for _, sec in ipairs(list) do
         local last = num(CLASS_CODE, sec, "LAST")
-        if last > 0 then
+        local val = num(CLASS_CODE, sec, "VALTODAY")
+        if last > 0 and val >= MIN_TURNOVER then
             rows[#rows + 1] = {
-                sec = sec, last = last,
+                sec = sec, last = last, val = val,
                 chg = num(CLASS_CODE, sec, "LASTCHANGE"),
-                val = num(CLASS_CODE, sec, "VALTODAY"),
                 oi = num(CLASS_CODE, sec, "NUMCONTRACTS"),
                 mat = num(CLASS_CODE, sec, "MAT_DATE"),
             }
         end
     end
-    if SORT_BY == "change" then
-        table.sort(rows, function(a, b) return a.chg > b.chg end)
-    elseif SORT_BY == "ticker" then
-        table.sort(rows, function(a, b) return a.sec < b.sec end)
-    else
-        table.sort(rows, function(a, b) return a.val > b.val end)
-    end
-    if #WATCH == 0 and SORT_BY ~= "turnover" then
-        -- keep the TOP_N by turnover, then sort the selection
-        local byVal = {}
-        for i, r in ipairs(rows) do byVal[i] = r end
-        table.sort(byVal, function(a, b) return a.val > b.val end)
-        local keep = {}
-        for i = 1, math.min(TOP_N, #byVal) do keep[byVal[i]] = true end
+    table.sort(rows, function(a, b) return a.chg > b.chg end)
+    if #WATCH == 0 and #rows > TOP_N then
+        -- half the rows: biggest growth, half: biggest fall
+        local up = TOP_N // 2
         local out = {}
-        for _, r in ipairs(rows) do if keep[r] then out[#out + 1] = r end end
+        for i = 1, up do out[#out + 1] = rows[i] end
+        for i = #rows - (TOP_N - up) + 1, #rows do out[#out + 1] = rows[i] end
         rows = out
-    elseif #WATCH == 0 then
-        for i = #rows, TOP_N + 1, -1 do rows[i] = nil end
+    end
+    if SORT_BY == "ticker" then
+        table.sort(rows, function(a, b) return a.sec < b.sec end)
+    elseif SORT_BY == "turnover" then
+        table.sort(rows, function(a, b) return a.val > b.val end)
     end
     return rows
 end
