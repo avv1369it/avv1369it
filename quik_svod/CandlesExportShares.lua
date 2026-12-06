@@ -26,7 +26,9 @@ local INTERVALS = {
 }
 
 local DATE_FROM = "01.01.2026"   -- DD.MM.YYYY, bars before this are skipped
-local DATE_TO   = "31.12.2026"   -- DD.MM.YYYY, inclusive
+local DATE_TO   = ""             -- DD.MM.YYYY, inclusive; empty = today
+local APPEND = true              -- true: merge with the existing CSV (new bars are added, old ones kept)
+local REPEAT_HOURS = 0           -- 0 = run once; e.g. 24 = repeat every 24 h while QUIK and the script run
 local MAX_WAIT_SEC = 180         -- max wait for the server to deliver history
 local STABLE_SEC   = 8           -- history is considered loaded when its size is unchanged this long
 
@@ -112,6 +114,27 @@ local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
     end
     local firstTs = rows[1] and rows[1].line:sub(1, 16) or "-"
     ds:Close()
+
+    local path0 = baseDir() .. "\\" .. sec .. "\\" .. sec .. "_" .. ivName .. ".csv"
+    local oldCnt, oldLast = 0, "-"
+    if APPEND then
+        local old = io.open(path0, "r")
+        if old then
+            for line in old:lines() do
+                local y, mo, d, h, mi, se = line:match("^(%d+)-(%d+)-(%d+) (%d+):(%d+):(%d+),")
+                if y then
+                    local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d),
+                        hour = tonumber(h), min = tonumber(mi), sec = tonumber(se) })
+                    if not byTs[ts] then   -- the fresh download wins over the old line
+                        rows[#rows + 1] = { ts = ts, line = line }; byTs[ts] = #rows
+                        oldCnt = oldCnt + 1
+                        oldLast = line:sub(1, 16)
+                    end
+                end
+            end
+            old:close()
+        end
+    end
     table.sort(rows, function(a, b) return a.ts < b.ts end)
 
     local f, path = openOut(baseDir() .. "\\" .. sec, sec .. "_" .. ivName .. ".csv")
@@ -119,7 +142,7 @@ local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
     f:write("datetime,open,high,low,close,volume\n")
     for _, r in ipairs(rows) do f:write(r.line, "\n") end
     f:close()
-    return #rows, path, firstTs
+    return #rows, path, firstTs, oldCnt, oldLast
 end
 
 local function exportParams()
@@ -143,23 +166,33 @@ function OnStop()
     return 1000
 end
 
-function main()
-    local tFrom, tTo = parseDate(DATE_FROM, false), parseDate(DATE_TO, true)
+local function runOnce()
+    local tFrom = parseDate(DATE_FROM, false)
+    local tTo = DATE_TO ~= "" and parseDate(DATE_TO, true) or os.time()
     if not tFrom or not tTo then message("CandlesExportShares: bad DATE_FROM / DATE_TO", 3); return end
     message("CandlesExportShares: started", 1)
     exportParams()
     for _, ins in ipairs(INSTRUMENTS) do
         for _, iv in ipairs(INTERVALS) do
             if not running then break end
-            local ok, cnt, info, first = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
+            local ok, cnt, info, first, oldCnt, oldLast = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
             if not ok then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
             elseif not cnt then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
             else
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars, from " .. tostring(first), 1)
+                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars, server data from " .. tostring(first) ..
+                    (APPEND and (", kept from file: " .. tostring(oldCnt)) or ""), 1)
             end
         end
     end
     message("CandlesExportShares: finished, files in " .. baseDir(), 1)
+end
+
+function main()
+    repeat
+        runOnce()
+        local waited = 0
+        while running and REPEAT_HOURS > 0 and waited < REPEAT_HOURS * 3600 do sleep(1000); waited = waited + 1 end
+    until not running or REPEAT_HOURS <= 0
 end
