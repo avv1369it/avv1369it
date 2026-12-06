@@ -25,7 +25,7 @@ local INTERVALS = {
     { INTERVAL_MN1, "MN1" },
 }
 
-local DATE_FROM = "01.11.2026"   -- DD.MM.YYYY, bars before this are skipped
+local DATE_FROM = "01.01.2026"   -- DD.MM.YYYY, bars before this are skipped
 local DATE_TO   = "31.12.2026"   -- DD.MM.YYYY, inclusive
 local MAX_WAIT_SEC = 180         -- max wait for the server to deliver history
 local STABLE_SEC   = 8           -- history is considered loaded when its size is unchanged this long
