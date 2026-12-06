@@ -1,15 +1,15 @@
--- CandlesExport.lua : standalone QLua script (Services -> Lua scripts -> Add -> Run)
+-- CandlesExportFutures.lua (FUTURES) : standalone QLua script (Services -> Lua scripts -> Add -> Run)
 -- Exports candles (CSV) for the listed instruments and intervals for a date range,
 -- plus a snapshot of instrument parameters (params.csv) from the trading table.
 -- Files go to OUT_DIR. Existing files are overwritten.
 
-local OUT_DIR = getScriptPath() .. "\\export\\"   -- the folder must exist (create it once)
+local OUT_DIR = getScriptPath() .. "\\export_futures\\"   -- the folder must exist (create it once)
 
--- { class, ticker } ; shares TQBR, futures SPBFUT (use real contract codes, e.g. "SiH6")
+-- { class, ticker } ; futures: class SPBFUT, REAL contract codes from your table (they expire!)
 local INSTRUMENTS = {
-    { "TQBR", "SBER" },
-    { "TQBR", "GAZP" },
-    { "SPBFUT", "SiH6" },
+    { "SPBFUT", "SiH7" },
+    { "SPBFUT", "BRG7" },
+    { "SPBFUT", "RIH7" },
 }
 
 -- INTERVAL_M1, M5, M15, H1, H4, D1, W1, MN1 (QUIK constants)
@@ -88,7 +88,7 @@ end
 
 local function exportParams()
     local f = io.open(OUT_DIR .. "params.csv", "w")
-    if not f then message("CandlesExport: cannot write params.csv, check OUT_DIR", 3); return end
+    if not f then message("CandlesExportFutures: cannot write params.csv, check OUT_DIR", 3); return end
     f:write("class,ticker," .. table.concat(PARAMS, ",") .. "\n")
     for _, ins in ipairs(INSTRUMENTS) do
         local row = { ins[1], ins[2] }
@@ -109,21 +109,21 @@ end
 
 function main()
     local tFrom, tTo = parseDate(DATE_FROM, false), parseDate(DATE_TO, true)
-    if not tFrom or not tTo then message("CandlesExport: bad DATE_FROM / DATE_TO", 3); return end
-    message("CandlesExport: started", 1)
+    if not tFrom or not tTo then message("CandlesExportFutures: bad DATE_FROM / DATE_TO", 3); return end
+    message("CandlesExportFutures: started", 1)
     exportParams()
     for _, ins in ipairs(INSTRUMENTS) do
         for _, iv in ipairs(INTERVALS) do
             if not running then break end
             local ok, cnt, info = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
             if not ok then
-                message("CandlesExport " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
+                message("CandlesExportFutures " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
             elseif not cnt then
-                message("CandlesExport " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
+                message("CandlesExportFutures " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
             else
-                message("CandlesExport " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars", 1)
+                message("CandlesExportFutures " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars", 1)
             end
         end
     end
-    message("CandlesExport: finished, files in " .. OUT_DIR, 1)
+    message("CandlesExportFutures: finished, files in " .. OUT_DIR, 1)
 end
