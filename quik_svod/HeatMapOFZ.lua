@@ -10,6 +10,8 @@ local TOP_N      = 40           -- total rows: half top gainers, half top losers
 local MIN_TURNOVER = 1000000    -- skip instruments with turnover below this (rubles)
 local FULL_COLOR = 3.0          -- % move at which the color is strongest
 local REFRESH_MS = 5000     -- update period, milliseconds
+-- Window position on screen, pixels (WIN_W = 0 -> do not move, QUIK remembers last place)
+local WIN_X, WIN_Y, WIN_W, WIN_H = 0, 0, 900, 700
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
@@ -48,6 +50,7 @@ local function createTable()
     AddColumn(tid, 7, "Duration, y", true, QTABLE_STRING_TYPE, 12)
     CreateWindow(tid)
     SetWindowCaption(tid, "HeatMap OFZ")
+    if WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
     SetWindowPos(tid, 50, 50, 800, 700)
     SetTableNotificationCallback(tid, function(t, msg)
         if msg == QTABLE_CLOSE then running = false end
