@@ -28,7 +28,7 @@ local INTERVALS = {
 local DATE_FROM = "01.01.2026"   -- DD.MM.YYYY, bars before this are skipped
 local DATE_TO   = ""             -- DD.MM.YYYY, inclusive; empty = today
 local APPEND = true              -- true: merge with the existing CSV (new bars are added, old ones kept)
-local REPEAT_HOURS = 0           -- 0 = run once; e.g. 24 = repeat every 24 h while QUIK and the script run
+local RUN_AT = "00:10"         -- HH:MM computer time: repeat every day at this time (exchange is closed); "" = run once
 local MAX_WAIT_SEC = 180         -- max wait for the server to deliver history
 local STABLE_SEC   = 8           -- history is considered loaded when its size is unchanged this long
 
@@ -112,11 +112,10 @@ local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
             end
         end
     end
-    local firstTs = rows[1] and rows[1].line:sub(1, 16) or "-"
     ds:Close()
 
     local path0 = baseDir() .. "\\" .. sec .. "\\" .. sec .. "_" .. ivName .. ".csv"
-    local oldCnt, oldLast = 0, "-"
+    local oldCnt, oldMatch, oldTotal = 0, 0, 0
     if APPEND then
         local old = io.open(path0, "r")
         if old then
@@ -125,10 +124,10 @@ local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
                 if y then
                     local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d),
                         hour = tonumber(h), min = tonumber(mi), sec = tonumber(se) })
+                    oldTotal = oldTotal + 1
                     if not byTs[ts] then   -- the fresh download wins over the old line
                         rows[#rows + 1] = { ts = ts, line = line }; byTs[ts] = #rows
                         oldCnt = oldCnt + 1
-                        oldLast = line:sub(1, 16)
                     end
                 end
             end
@@ -136,13 +135,16 @@ local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
         end
     end
     table.sort(rows, function(a, b) return a.ts < b.ts end)
+    if #rows == 0 then return nil, "no bars in the requested period" end
+    local firstTs, lastTs = rows[1].line:sub(1, 16), rows[#rows].line:sub(1, 16)
+    local added = #rows - oldTotal   -- rows that were not in the file before
 
     local f, path = openOut(baseDir() .. "\\" .. sec, sec .. "_" .. ivName .. ".csv")
     if not f then return nil, "cannot open " .. path end
     f:write("datetime,open,high,low,close,volume\n")
     for _, r in ipairs(rows) do f:write(r.line, "\n") end
     f:close()
-    return #rows, path, firstTs, oldCnt, oldLast
+    return #rows, path, firstTs, lastTs, added
 end
 
 local function exportParams()
@@ -175,24 +177,38 @@ local function runOnce()
     for _, ins in ipairs(INSTRUMENTS) do
         for _, iv in ipairs(INTERVALS) do
             if not running then break end
-            local ok, cnt, info, first, oldCnt, oldLast = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
+            local ok, cnt, info, first, last, added = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
             if not ok then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
             elseif not cnt then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
             else
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars, server data from " .. tostring(first) ..
-                    (APPEND and (", kept from file: " .. tostring(oldCnt)) or ""), 1)
+                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": file " .. first .. " .. " .. last ..
+                    ", total " .. cnt .. ", new records added: " .. added, 1)
             end
         end
     end
     message("CandlesExportShares: finished, files in " .. baseDir(), 1)
 end
 
+-- seconds until the next RUN_AT
+local function secondsToNext()
+    local h, m = RUN_AT:match("^(%d+):(%d+)$")
+    if not h then return nil end
+    local now = os.time()
+    local d = os.date("*t", now)
+    local target = os.time({ year = d.year, month = d.month, day = d.day, hour = tonumber(h), min = tonumber(m), sec = 0 })
+    if target <= now then target = target + 86400 end
+    return target - now
+end
+
 function main()
-    repeat
-        runOnce()
-        local waited = 0
-        while running and REPEAT_HOURS > 0 and waited < REPEAT_HOURS * 3600 do sleep(1000); waited = waited + 1 end
-    until not running or REPEAT_HOURS <= 0
+    runOnce()
+    while running do
+        local wait = secondsToNext()
+        if not wait then break end
+        message("CandlesExportShares: next run at " .. RUN_AT, 1)
+        while running and wait > 0 do sleep(1000); wait = wait - 1 end
+        if running then runOnce() end
+    end
 end
