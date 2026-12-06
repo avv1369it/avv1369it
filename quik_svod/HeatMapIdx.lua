@@ -15,6 +15,7 @@ local WIN_X, WIN_Y, WIN_W, WIN_H = 0, 0, 900, 700
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
+local tid = nil
 
 -- Window position is saved to a file next to the script and restored on start
 local POS_FILE = getScriptPath() .. "\\" .. "HeatMapIdx_pos.txt"
@@ -25,18 +26,22 @@ local function loadPos()
     f:close()
     if x then return tonumber(x), tonumber(y), tonumber(w), tonumber(h) end
 end
-local lastPos = ""
+local lastPos, warned = "", false
+local function warn(t) if not warned then warned = true; message("HeatMap pos: " .. t, 2) end end
 local function savePos()
     if not tid then return end
-    local top, left, bottom, right = GetWindowRect(tid)
-    if not top or right <= left or bottom <= top then return end
+    local ok, top, left, bottom, right = pcall(GetWindowRect, tid)
+    if not ok then warn("GetWindowRect error: " .. tostring(top)); return end
+    if type(top) == "table" then top, left, bottom, right = top.top, top.left, top.bottom, top.right end
+    if not (top and left and bottom and right) then warn("GetWindowRect returned nothing"); return end
+    if right <= left or bottom <= top then warn("bad rect " .. table.concat({top, left, bottom, right}, ",")); return end
     local s = string.format("%d %d %d %d", left, top, right - left, bottom - top)
     if s == lastPos then return end
-    local f = io.open(POS_FILE, "w")
-    if f then f:write(s); f:close(); lastPos = s end
+    local f, e = io.open(POS_FILE, "w")
+    if not f then warn("cannot write " .. POS_FILE .. ": " .. tostring(e)); return end
+    f:write(s); f:close(); lastPos = s
 end
 local warned = false
-local tid = nil
 
 local function num(class, sec, par)
     local ok, r = pcall(getParamEx, class, sec, par)
