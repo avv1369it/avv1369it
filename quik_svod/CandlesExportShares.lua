@@ -10,8 +10,8 @@ local BASE_DIR = ""
 -- { class, ticker } ; shares: class TQBR
 local INSTRUMENTS = {
     { "TQBR", "SBER" },
-    { "TQBR", "GAZP" },
-    { "TQBR", "LKOH" },
+    -- { "TQBR", "GAZP" },
+    -- { "TQBR", "LKOH" },
 }
 
 -- INTERVAL_M1, M5, M15, H1, H4, D1, W1, MN1 (QUIK constants)
@@ -21,6 +21,8 @@ local INTERVALS = {
     { INTERVAL_M15, "M15" },
     { INTERVAL_H1, "H1" },
     { INTERVAL_D1, "D1" },
+    { INTERVAL_W1, "W1" },
+    { INTERVAL_MN1, "MN1" },
 }
 
 local DATE_FROM = "01.11.2026"   -- DD.MM.YYYY, bars before this are skipped
