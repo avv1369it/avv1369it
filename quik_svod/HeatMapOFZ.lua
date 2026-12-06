@@ -10,11 +10,31 @@ local TOP_N      = 40           -- total rows: half top gainers, half top losers
 local MIN_TURNOVER = 1000000    -- skip instruments with turnover below this (rubles)
 local FULL_COLOR = 3.0          -- % move at which the color is strongest
 local REFRESH_MS = 5000     -- update period, milliseconds
--- Window position on screen, pixels (WIN_W = 0 -> do not move, QUIK remembers last place)
+-- Default window position (used only if no saved position yet); WIN_W = 0 -> never move
 local WIN_X, WIN_Y, WIN_W, WIN_H = 0, 0, 900, 700
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
+
+-- Window position is saved to a file next to the script and restored on start
+local POS_FILE = getScriptPath() .. "\\" .. "HeatMapOFZ_pos.txt"
+local function loadPos()
+    local f = io.open(POS_FILE, "r")
+    if not f then return nil end
+    local x, y, w, h = f:read("*a"):match("(-?%d+)%s+(-?%d+)%s+(%d+)%s+(%d+)")
+    f:close()
+    if x then return tonumber(x), tonumber(y), tonumber(w), tonumber(h) end
+end
+local lastPos = ""
+local function savePos()
+    if not tid then return end
+    local top, left, bottom, right = GetWindowRect(tid)
+    if not top or right <= left or bottom <= top then return end
+    local s = string.format("%d %d %d %d", left, top, right - left, bottom - top)
+    if s == lastPos then return end
+    local f = io.open(POS_FILE, "w")
+    if f then f:write(s); f:close(); lastPos = s end
+end
 local tid = nil
 
 local function num(class, sec, par)
@@ -50,7 +70,9 @@ local function createTable()
     AddColumn(tid, 7, "Duration, y", true, QTABLE_STRING_TYPE, 12)
     CreateWindow(tid)
     SetWindowCaption(tid, "HeatMap OFZ")
-    if WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
+    local sx, sy, sw, sh = loadPos()
+    if sx then SetWindowPos(tid, sx, sy, sw, sh)
+    elseif WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
     SetTableNotificationCallback(tid, function(t, msg)
         if msg == QTABLE_CLOSE then running = false end
         return 1
@@ -123,6 +145,7 @@ function main()
     while running do
         local ok, err = pcall(draw)
         if not ok then message("HeatMap error: " .. tostring(err), 3) end
+        savePos()
         sleep(REFRESH_MS)
     end
     if tid then DestroyTable(tid) end
