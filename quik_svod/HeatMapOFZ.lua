@@ -12,6 +12,8 @@ local FULL_COLOR = 3.0          -- % move at which the color is strongest
 local REFRESH_MS = 5000     -- update period, milliseconds
 -- Default window position (used only if no saved position yet); WIN_W = 0 -> never move
 local WIN_X, WIN_Y, WIN_W, WIN_H = 0, 0, 900, 700
+-- Window caption; name your workspace tab the same to try to bind the window to it
+local TAB_NAME   = "GOS_bonds"
 local SORT_BY    = "change"     -- "change" (best first), "turnover" or "ticker"
 
 local running = true
@@ -80,7 +82,7 @@ local function createTable()
     AddColumn(tid, 6, "Yield %", true, QTABLE_STRING_TYPE, 10)
     AddColumn(tid, 7, "Duration, y", true, QTABLE_STRING_TYPE, 12)
     CreateWindow(tid)
-    SetWindowCaption(tid, "HeatMap OFZ")
+    SetWindowCaption(tid, TAB_NAME)
     applyPos()
     SetTableNotificationCallback(tid, function(t, msg)
         if msg == QTABLE_CLOSE then running = false end
