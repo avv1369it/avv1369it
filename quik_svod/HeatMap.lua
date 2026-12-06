@@ -59,6 +59,12 @@ local function bg(p)
     return RGB(235, 235, 235)
 end
 
+local function applyPos()
+    local sx, sy, sw, sh = loadPos()
+    if sx then SetWindowPos(tid, sx, sy, sw, sh)
+    elseif WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
+end
+
 local function createTable()
     tid = AllocTable()
     AddColumn(tid, 1, "Ticker", true, QTABLE_STRING_TYPE, 10)
@@ -68,9 +74,7 @@ local function createTable()
     AddColumn(tid, 5, "Turnover, mln", true, QTABLE_STRING_TYPE, 14)
     CreateWindow(tid)
     SetWindowCaption(tid, "HeatMap " .. CLASS_CODE)
-    local sx, sy, sw, sh = loadPos()
-    if sx then SetWindowPos(tid, sx, sy, sw, sh)
-    elseif WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
+    applyPos()
     SetTableNotificationCallback(tid, function(t, msg)
         if msg == QTABLE_CLOSE then running = false end
         return 1
@@ -138,6 +142,8 @@ end
 
 function main()
     createTable()
+    sleep(500)
+    applyPos()   -- QUIK may ignore a position set right after CreateWindow
     while running do
         local ok, err = pcall(draw)
         if not ok then message("HeatMap error: " .. tostring(err), 3) end
