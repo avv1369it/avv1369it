@@ -51,7 +51,6 @@ local function createTable()
     CreateWindow(tid)
     SetWindowCaption(tid, "HeatMap futures")
     if WIN_W > 0 then SetWindowPos(tid, WIN_X, WIN_Y, WIN_W, WIN_H) end
-    SetWindowPos(tid, 50, 50, 800, 700)
     SetTableNotificationCallback(tid, function(t, msg)
         if msg == QTABLE_CLOSE then running = false end
         return 1
