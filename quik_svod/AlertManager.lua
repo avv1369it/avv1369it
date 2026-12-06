@@ -33,6 +33,7 @@ local alerts = {}
 local tidM, tidS = nil, nil
 local sel = 1
 local paused = false
+local wantOpen, wantClose = false, false  -- window ops are done in main loop, not in callbacks
 
 local function log(s)
   if LOG_FILE == "" then return end
@@ -226,11 +227,11 @@ local function onSettingsClick(r, c)
     table.remove(alerts, sel)
     if sel > #alerts then sel = #alerts end
     if sel < 1 then sel = 1 end
-    if #alerts == 0 and tidS then DestroyTable(tidS); tidS = nil end
+    if #alerts == 0 then wantClose = true end
     save(); refreshMain(); refreshSettings()
     return
   elseif r == 8 and c == 2 then
-    DestroyTable(tidS); tidS = nil
+    wantClose = true
     return
   else
     return
@@ -241,6 +242,10 @@ end
 
 local function openSettings()
   if #alerts == 0 then alerts[1] = newAlert(); sel = 1; save() end
+  wantOpen = true
+end
+
+local function doOpenSettings()
   if tidS and not IsWindowClosed(tidS) then refreshSettings(); return end
   tidS = AllocTable()
   for i = 1, 9 do AddColumn(tidS, i, "", true, QTABLE_STRING_TYPE, i == 3 and 18 or 11) end
@@ -259,7 +264,7 @@ local function onMainClick(r, c)
     if c == 1 then openSettings()
     elseif c == 2 then
       alerts[#alerts + 1] = newAlert(); sel = #alerts; save()
-      refreshMain(); openSettings()
+      openSettings()
     elseif c == 3 then paused = not paused; refreshMain() end
     return
   end
@@ -329,6 +334,9 @@ function main()
       end
     end
     refreshMain()
+    if wantClose and tidS then DestroyTable(tidS); tidS = nil end
+    wantClose = false
+    if wantOpen then wantOpen = false; doOpenSettings() end
     if tidS and IsWindowClosed(tidS) then tidS = nil end
     if tidS then refreshSettings() end
     sleep(CHECK_MS)
