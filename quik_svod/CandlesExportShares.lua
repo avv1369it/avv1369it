@@ -1,7 +1,7 @@
 -- CandlesExportShares.lua (SHARES) : standalone QLua script (Services -> Lua scripts -> Add -> Run)
 -- Exports candles (CSV) for the listed instruments and intervals for a date range,
 -- plus a snapshot of instrument parameters (params.csv) from the trading table.
--- Files go to BASE_DIR/TICKER/ Existing files are overwritten.
+-- Files go to BASE_DIR/TICKER/. With APPEND = true existing files are extended, not lost.
 
 -- Base folder for the export (any local disk or network path). Each ticker gets its own subfolder.
 -- Examples: "D:\\MarketData\\shares"   "E:\\Data"   "\\\\PC\\share\\data"; empty = next to the script
@@ -37,7 +37,7 @@ local PARAMS = { "SHORTNAME", "LOTSIZE", "SEC_SCALE", "SEC_PRICE_STEP", "STEPPRI
     "OPEN", "HIGH", "LOW", "LAST", "VOLTODAY", "VALTODAY", "NUMTRADES",
     "BUYDEPO", "SELLDEPO", "NUMCONTRACTS", "MAT_DATE", "PRICEMIN", "PRICEMAX" }
 
-local LOG_TO_FILE = true         -- true: progress goes to export.log (BASE_DIR), QUIK window gets only errors and start/finish
+local LOG_TO_FILE = true         -- true: progress goes to export.log (BASE_DIR), QUIK window gets only warnings and errors
 local LOG_FILE_NAME = "export.log"
 
 local running = true
