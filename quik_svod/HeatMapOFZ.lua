@@ -137,6 +137,8 @@ end
 
 function OnStop()
     running = false
+    savePos()
+    if tid then DestroyTable(tid); tid = nil end
     return 1000
 end
 
