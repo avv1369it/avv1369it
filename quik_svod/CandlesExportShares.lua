@@ -37,7 +37,32 @@ local PARAMS = { "SHORTNAME", "LOTSIZE", "SEC_SCALE", "SEC_PRICE_STEP", "STEPPRI
     "OPEN", "HIGH", "LOW", "LAST", "VOLTODAY", "VALTODAY", "NUMTRADES",
     "BUYDEPO", "SELLDEPO", "NUMCONTRACTS", "MAT_DATE", "PRICEMIN", "PRICEMAX" }
 
+local LOG_TO_FILE = true         -- true: progress goes to export.log (BASE_DIR), QUIK window gets only errors and start/finish
+local LOG_FILE_NAME = "export.log"
+
 local running = true
+
+local function ensureDir(dir)
+    os.execute('mkdir "' .. dir .. '" >nul 2>&1')
+end
+
+local function baseDir()
+    local d = BASE_DIR
+    if d == "" then d = getScriptPath() .. "\\export_shares" end
+    return (d:gsub("[\\/]+$", ""))
+end
+
+-- level: 1 info, 2 warning, 3 error. Info goes to the log file, warnings/errors always to QUIK too.
+local function say(text, level)
+    level = level or 1
+    local line = os.date("%Y-%m-%d %H:%M:%S ") .. text
+    if LOG_TO_FILE then
+        local f = io.open(baseDir() .. "\\" .. LOG_FILE_NAME, "a")
+        if not f then ensureDir(baseDir()); f = io.open(baseDir() .. "\\" .. LOG_FILE_NAME, "a") end
+        if f then f:write(line, "\n"); f:close() end
+    end
+    if level >= 2 or not LOG_TO_FILE then message(text, level) end
+end
 
 local function parseDate(s, endOfDay)
     local d, m, y = tostring(s):match("^(%d+)%.(%d+)%.(%d+)$")
@@ -48,16 +73,6 @@ end
 
 local function stamp(t)
     return os.time({ year = t.year, month = t.month, day = t.day, hour = t.hour, min = t.min, sec = t.sec })
-end
-
-local function ensureDir(dir)
-    os.execute('mkdir "' .. dir .. '" >nul 2>&1')
-end
-
-local function baseDir()
-    local d = BASE_DIR
-    if d == "" then d = getScriptPath() .. "\\export_shares" end
-    return (d:gsub("[\\/]+$", ""))
 end
 
 -- opens a file; creates the folder if it does not exist yet
@@ -149,7 +164,7 @@ end
 
 local function exportParams()
     local f = openOut(baseDir(), "params.csv")
-    if not f then message("CandlesExportShares: cannot write params.csv, check BASE_DIR", 3); return end
+    if not f then say("CandlesExportShares: cannot write params.csv, check BASE_DIR", 3); return end
     f:write("class,ticker," .. table.concat(PARAMS, ",") .. "\n")
     for _, ins in ipairs(INSTRUMENTS) do
         local row = { ins[1], ins[2] }
@@ -171,24 +186,24 @@ end
 local function runOnce()
     local tFrom = parseDate(DATE_FROM, false)
     local tTo = DATE_TO ~= "" and parseDate(DATE_TO, true) or os.time()
-    if not tFrom or not tTo then message("CandlesExportShares: bad DATE_FROM / DATE_TO", 3); return end
-    message("CandlesExportShares: started", 1)
+    if not tFrom or not tTo then say("CandlesExportShares: bad DATE_FROM / DATE_TO", 3); return end
+    say("CandlesExportShares: started", 1)
     exportParams()
     for _, ins in ipairs(INSTRUMENTS) do
         for _, iv in ipairs(INTERVALS) do
             if not running then break end
             local ok, cnt, info, first, last, added = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
             if not ok then
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
+                say("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
             elseif not cnt then
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
+                say("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
             else
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": file " .. first .. " .. " .. last ..
+                say("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": file " .. first .. " .. " .. last ..
                     ", total " .. cnt .. ", new records added: " .. added, 1)
             end
         end
     end
-    message("CandlesExportShares: finished, files in " .. baseDir(), 1)
+    say("CandlesExportShares: finished, files in " .. baseDir(), 1)
 end
 
 -- seconds until the next RUN_AT
@@ -207,7 +222,7 @@ function main()
     while running do
         local wait = secondsToNext()
         if not wait then break end
-        message("CandlesExportShares: next run at " .. RUN_AT, 1)
+        say("CandlesExportShares: next run at " .. RUN_AT, 1)
         while running and wait > 0 do sleep(1000); wait = wait - 1 end
         if running then runOnce() end
     end
