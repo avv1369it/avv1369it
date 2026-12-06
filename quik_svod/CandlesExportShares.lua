@@ -1,9 +1,11 @@
 -- CandlesExportShares.lua (SHARES) : standalone QLua script (Services -> Lua scripts -> Add -> Run)
 -- Exports candles (CSV) for the listed instruments and intervals for a date range,
 -- plus a snapshot of instrument parameters (params.csv) from the trading table.
--- Files go to OUT_DIR. Existing files are overwritten.
+-- Files go to BASE_DIR/TICKER/ Existing files are overwritten.
 
-local OUT_DIR = getScriptPath() .. "\\export_shares\\"   -- the folder must exist (create it once)
+-- Base folder for the export (any local disk or network path). Each ticker gets its own subfolder.
+-- Examples: "D:\\MarketData\\shares"   "E:\\Data"   "\\\\PC\\share\\data"; empty = next to the script
+local BASE_DIR = ""
 
 -- { class, ticker } ; shares: class TQBR
 local INSTRUMENTS = {
@@ -23,7 +25,8 @@ local INTERVALS = {
 
 local DATE_FROM = "01.11.2026"   -- DD.MM.YYYY, bars before this are skipped
 local DATE_TO   = "31.12.2026"   -- DD.MM.YYYY, inclusive
-local LOAD_WAIT_SEC = 20         -- max wait for the server to deliver history
+local MAX_WAIT_SEC = 180         -- max wait for the server to deliver history
+local STABLE_SEC   = 8           -- history is considered loaded when its size is unchanged this long
 
 -- parameters saved to params.csv (QUIK parameter names)
 local PARAMS = { "SHORTNAME", "LOTSIZE", "SEC_SCALE", "SEC_PRICE_STEP", "STEPPRICE", "PREVPRICE",
@@ -43,52 +46,83 @@ local function stamp(t)
     return os.time({ year = t.year, month = t.month, day = t.day, hour = t.hour, min = t.min, sec = t.sec })
 end
 
+local function ensureDir(dir)
+    os.execute('mkdir "' .. dir .. '" >nul 2>&1')
+end
+
+local function baseDir()
+    local d = BASE_DIR
+    if d == "" then d = getScriptPath() .. "\\export_shares" end
+    return (d:gsub("[\\/]+$", ""))
+end
+
+-- opens a file; creates the folder if it does not exist yet
+local function openOut(dir, name)
+    local path = dir .. "\\" .. name
+    local f = io.open(path, "w")
+    if not f then
+        ensureDir(dir)
+        f = io.open(path, "w")
+    end
+    return f, path
+end
+
 local function exportCandles(class, sec, iv, ivName, tFrom, tTo)
     local ds, err = CreateDataSource(class, sec, iv)
     if not ds then return nil, "CreateDataSource: " .. tostring(err) end
-    -- history arrives asynchronously: wait until the size stops growing
-    local last, still, waited = -1, 0, 0
-    while waited < LOAD_WAIT_SEC and running do
+    -- history arrives in chunks: wait until the size stops growing for STABLE_SEC
+    local last, stable, waited = -1, 0, 0
+    while waited < MAX_WAIT_SEC and running do
         sleep(500)
         waited = waited + 0.5
         local n = ds:Size()
-        if n > 0 and n == last then
-            still = still + 1
-            if still >= 3 then break end
-        else
-            still = 0
-        end
+        if n > 0 and n == last then stable = stable + 0.5 else stable = 0 end
         last = n
+        if stable >= STABLE_SEC then break end
+        if n > 1 and stable >= 2 then
+            local t2 = ds:T(2)
+            if t2 and stamp(t2) <= tFrom then break end   -- already deeper than requested
+        end
     end
     local n = ds:Size()
     if n == 0 then ds:Close(); return nil, "no data" end
 
-    local path = OUT_DIR .. sec .. "_" .. ivName .. ".csv"
-    local f, ferr = io.open(path, "w")
-    if not f then ds:Close(); return nil, "cannot open " .. path .. ": " .. tostring(ferr) end
-    f:write("datetime,open,high,low,close,volume\n")
-    local cnt = 0
-    for i = 1, n do
+    -- the first bar delivered by the server is sometimes a stray duplicate: skip it
+    local startAt = 1
+    if n >= 2 then
+        local t1, t2 = ds:T(1), ds:T(2)
+        if t1 and t2 and stamp(t1) >= stamp(t2) then startAt = 2 end
+    end
+    local rows, byTs = {}, {}
+    for i = startAt, n do
         local t = ds:T(i)
         if t then
             local ts = stamp(t)
             if ts >= tFrom and ts <= tTo then
-                f:write(string.format("%04d-%02d-%02d %02d:%02d:%02d,%s,%s,%s,%s,%s\n",
+                local line = string.format("%04d-%02d-%02d %02d:%02d:%02d,%s,%s,%s,%s,%s",
                     t.year, t.month, t.day, t.hour, t.min, t.sec,
                     tostring(ds:O(i)), tostring(ds:H(i)), tostring(ds:L(i)),
-                    tostring(ds:C(i)), tostring(ds:V(i))))
-                cnt = cnt + 1
+                    tostring(ds:C(i)), tostring(ds:V(i)))
+                if byTs[ts] then rows[byTs[ts]].line = line   -- duplicate time: keep the last
+                else rows[#rows + 1] = { ts = ts, line = line }; byTs[ts] = #rows end
             end
         end
     end
-    f:close()
+    local firstTs = rows[1] and rows[1].line:sub(1, 16) or "-"
     ds:Close()
-    return cnt, path
+    table.sort(rows, function(a, b) return a.ts < b.ts end)
+
+    local f, path = openOut(baseDir() .. "\\" .. sec, sec .. "_" .. ivName .. ".csv")
+    if not f then return nil, "cannot open " .. path end
+    f:write("datetime,open,high,low,close,volume\n")
+    for _, r in ipairs(rows) do f:write(r.line, "\n") end
+    f:close()
+    return #rows, path, firstTs
 end
 
 local function exportParams()
-    local f = io.open(OUT_DIR .. "params.csv", "w")
-    if not f then message("CandlesExportShares: cannot write params.csv, check OUT_DIR", 3); return end
+    local f = openOut(baseDir(), "params.csv")
+    if not f then message("CandlesExportShares: cannot write params.csv, check BASE_DIR", 3); return end
     f:write("class,ticker," .. table.concat(PARAMS, ",") .. "\n")
     for _, ins in ipairs(INSTRUMENTS) do
         local row = { ins[1], ins[2] }
@@ -115,15 +149,15 @@ function main()
     for _, ins in ipairs(INSTRUMENTS) do
         for _, iv in ipairs(INTERVALS) do
             if not running then break end
-            local ok, cnt, info = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
+            local ok, cnt, info, first = pcall(exportCandles, ins[1], ins[2], iv[1], iv[2], tFrom, tTo)
             if not ok then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(cnt), 3)
             elseif not cnt then
                 message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. tostring(info), 2)
             else
-                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars", 1)
+                message("CandlesExportShares " .. ins[2] .. " " .. iv[2] .. ": " .. cnt .. " bars, from " .. tostring(first), 1)
             end
         end
     end
-    message("CandlesExportShares: finished, files in " .. OUT_DIR, 1)
+    message("CandlesExportShares: finished, files in " .. baseDir(), 1)
 end
