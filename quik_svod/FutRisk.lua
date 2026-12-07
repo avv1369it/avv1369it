@@ -1,14 +1,15 @@
 -- FutRisk.lua : futures risk/reward from the QUIK trades table (Services -> Lua scripts -> Add -> Run)
 -- Position (net qty, average entry) and commissions come from the "Trades" table;
 -- price step / step price / last come from the futures current-trades parameters.
--- You only set your STOP and TAKE levels in LEVELS below.
+-- STOP / TAKE are taken from your active stop-orders (stop_orders table);
+-- if there is none for the ticker, the manual LEVELS below are used.
 
 local CLASS_CODE = "SPBFUT"
 local REFRESH_MS = 1000
 local TAB_NAME   = "Fut_risk"
 local EXIT_FEE   = true   -- add expected exit commission (same per-contract fee as on entry)
 
--- price levels per ticker (0 / missing = not set)
+-- manual fallback levels per ticker (0 / missing = not set)
 local LEVELS = {
   SiH7 = { stop = 0, take = 0 },
   -- BRG7 = { stop = 76.20, take = 73.80 },
@@ -40,12 +41,37 @@ local function readPositions()
   return pos, order
 end
 
+-- active stop-orders closing the position: levels below the last price (long) / above (short) = stop,
+-- the other side = take profit. The nearest level to the last price wins.
+local function readStops(sec, long, last)
+  local stop, take
+  for i = 0, getNumberOf("stop_orders") - 1 do
+    local o = getItem("stop_orders", i)
+    if o and o.class_code == CLASS_CODE and o.sec_code == sec and bit.band(o.flags, 1) ~= 0 then
+      local sell = bit.band(o.flags, 4) ~= 0
+      if sell == long then
+        for _, pr in ipairs({ o.condition_price or 0, o.condition_price2 or 0 }) do
+          if pr > 0 then
+            local isStop = long and pr < last or (not long and pr > last)
+            if isStop then
+              if not stop or math.abs(last - pr) < math.abs(last - stop) then stop = pr end
+            else
+              if not take or math.abs(last - pr) < math.abs(last - take) then take = pr end
+            end
+          end
+        end
+      end
+    end
+  end
+  return stop, take
+end
+
 local function f(v, d) return v and string.format("%." .. (d or 0) .. "f", v) or "-" end
 
 local function createTable()
   tid = AllocTable()
   local cols = { "Ticker", "Side", "Qty", "Entry (avg)", "Last", "Stop", "Take",
-                 "Loss at stop, RUB", "Profit at take, RUB", "R:R", "Now P/L, RUB", "Fees, RUB" }
+                 "Loss at stop, RUB", "Profit at take, RUB", "R:R", "Now P/L, RUB", "Fees, RUB", "Levels from" }
   for i, c in ipairs(cols) do AddColumn(tid, i, c, true, QTABLE_STRING_TYPE, i >= 8 and 18 or 11) end
   CreateWindow(tid)
   SetWindowCaption(tid, TAB_NAME)
@@ -79,13 +105,17 @@ local function draw()
       if step <= 0 or sp <= 0 then return nil end
       return (price - entry) * dir / step * sp * qty - fees
     end
-    local stop = (lv.stop or 0) > 0 and lv.stop or nil
-    local take = (lv.take or 0) > 0 and lv.take or nil
+    local stop, take = nil, nil
+    if last > 0 then stop, take = readStops(row.sec, long, last) end
+    local src = (stop or take) and "orders" or "manual"
+    if not stop and (lv.stop or 0) > 0 then stop = lv.stop end
+    if not take and (lv.take or 0) > 0 then take = lv.take end
+    if src == "manual" and not (stop or take) then src = "-" end
     local loss, prof = stop and pl(stop), take and pl(take)
     local now = last > 0 and pl(last) or nil
     local rr = (loss and prof and loss < 0) and prof / -loss or nil
     local vals = { row.sec, long and "long" or "short", tostring(qty), f(entry, 4), f(last, 4),
-                   f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2) }
+                   f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2), src }
     for c, v in ipairs(vals) do SetCell(tid, i, c, v) end
     SetColor(tid, i, 8, RED, BLACK, RED, BLACK)
     SetColor(tid, i, 9, GREEN, BLACK, GREEN, BLACK)
