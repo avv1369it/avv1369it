@@ -49,8 +49,8 @@ local function readPositions()
       local sell = bit.band(t.flags, 4) ~= 0
       if sell then p.sell = p.sell + t.qty; p.scost = p.scost + t.price * t.qty
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
-      p.fee = p.fee + (t.exchange_comission or 0) + (t.clearing_comission or 0)
-      p.n = p.n + t.qty
+      local fee = (t.exchange_comission or 0) + (t.clearing_comission or 0)
+      if sell then p.sfee = p.sfee + fee else p.bfee = p.bfee + fee end
     end
   end
   return pos, order
@@ -145,8 +145,9 @@ local function draw()
     local last = num(row.sec, "LAST")
     local step, sp = num(row.sec, "SEC_PRICE_STEP"), num(row.sec, "STEPPRICE")
     local lv = LEVELS[row.sec] or {}
-    local feePer = p.n > 0 and p.fee / p.n or 0
-    local fees = feePer * qty * (EXIT_FEE and 2 or 1)
+    -- only trades in the direction of the position (entries); fee per contract scaled to the open qty
+    local entryFee = (long and p.bfee / p.buy or p.sfee / p.sell) * qty
+    local fees = entryFee * (EXIT_FEE and 2 or 1)
     local dir = long and 1 or -1
     local function pl(price)
       if step <= 0 or sp <= 0 then return nil end
@@ -162,7 +163,7 @@ local function draw()
     local now = last > 0 and pl(last) or nil
     local rr = (loss and prof and loss < 0) and prof / -loss or nil  -- R:R only while the stop is a loss
     local vals = { row.sec, long and "long" or "short", tostring(qty), f(entry, 4), f(last, 4),
-                   f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2), src }
+                   f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(entryFee, 2), src }
     if edit and edit.sec == row.sec then
       vals[edit.field == "stop" and 6 or 7] = edit.buf .. "_"
     end
