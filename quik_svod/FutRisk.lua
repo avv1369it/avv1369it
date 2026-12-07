@@ -45,7 +45,7 @@ local function readPositions()
     local t = getItem("trades", i)
     if t and t.class_code == CLASS_CODE then
       local p = pos[t.sec_code]
-      if not p then p = { buy = 0, sell = 0, bcost = 0, scost = 0, fee = 0, n = 0 }; pos[t.sec_code] = p; order[#order + 1] = t.sec_code end
+      if not p then p = { buy = 0, sell = 0, bcost = 0, scost = 0, bfee = 0, sfee = 0 }; pos[t.sec_code] = p; order[#order + 1] = t.sec_code end
       local sell = bit.band(t.flags, 4) ~= 0
       if sell then p.sell = p.sell + t.qty; p.scost = p.scost + t.price * t.qty
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
