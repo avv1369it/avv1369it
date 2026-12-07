@@ -40,6 +40,9 @@ end
 
 -- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
 -- fields of the trades table summed as fees; add "broker_comission" / "tech_center_comission" if needed
+-- broker commission per contract per side (RUB), added to every trade; 0 = off
+-- (the QUIK trades table often has no broker commission; take it from the broker report)
+local BROKER_FEE = 0
 local FEE_FIELDS = { "exchange_comission", "clearing_comission" }
 local diagDone = false
 local function readPositions()
@@ -54,6 +57,7 @@ local function readPositions()
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
       local fee = 0
       for _, k in ipairs(FEE_FIELDS) do fee = fee + (tonumber(t[k]) or 0) end
+      fee = fee + BROKER_FEE * t.qty
       if false and not diagDone then
         diagDone = true
         local parts = {}
