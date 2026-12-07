@@ -39,10 +39,12 @@ local function num(sec, par)
 end
 
 -- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
--- Trades-table fields summed as fees. Matches the broker report (broker + exchange):
---   exchange_comission = "Komissiya TS", broker_comission = "Komissiya brokera"
--- optional: "clearing_comission" (Klmiringovaya), "tech_center_comission" (TC)
-local FEE_FIELDS = { "exchange_comission", "broker_comission" }
+-- Broker commission as % of trade volume (broker report: 0.015% -> 1.87 RUB on 12449, 47.32 on 315461).
+-- The "broker_comission" field of the QUIK trades table does not match the report, so it is not used.
+local BROKER_PCT = 0.015
+-- Trades-table fields summed as fees: "Komissiya TS" matches the exchange fee in the report.
+-- optional: "clearing_comission", "tech_center_comission"
+local FEE_FIELDS = { "exchange_comission" }
 local diagDone = false
 local function readPositions()
   local pos, order = {}, {}
@@ -56,7 +58,7 @@ local function readPositions()
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
       local fee = 0
       for _, k in ipairs(FEE_FIELDS) do fee = fee + (tonumber(t[k]) or 0) end
-      fee = fee + BROKER_FEE * t.qty
+      fee = fee + (tonumber(t.value) or t.price * t.qty) * BROKER_PCT / 100
       if false and not diagDone then
         diagDone = true
         local parts = {}
