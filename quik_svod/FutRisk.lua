@@ -160,14 +160,15 @@ local function draw()
     if src == "manual" and not (stop or take) then src = "click Stop/Take to enter" end
     local loss, prof = stop and pl(stop), take and pl(take)
     local now = last > 0 and pl(last) or nil
-    local rr = (loss and prof and loss < 0) and prof / -loss or nil
+    local rr = (loss and prof and loss < 0) and prof / -loss or nil  -- R:R only while the stop is a loss
     local vals = { row.sec, long and "long" or "short", tostring(qty), f(entry, 4), f(last, 4),
                    f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2), src }
     if edit and edit.sec == row.sec then
       vals[edit.field == "stop" and 6 or 7] = edit.buf .. "_"
     end
     for c, v in ipairs(vals) do SetCell(tid, i, c, v) end
-    SetColor(tid, i, 8, RED, BLACK, RED, BLACK)
+    local lc = (loss and loss >= 0) and GREEN or RED   -- stop at breakeven or in profit = green
+    SetColor(tid, i, 8, lc, BLACK, lc, BLACK)
     SetColor(tid, i, 9, GREEN, BLACK, GREEN, BLACK)
   end
 end
