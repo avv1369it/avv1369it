@@ -39,11 +39,10 @@ local function num(sec, par)
 end
 
 -- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
--- fields of the trades table summed as fees; add "broker_comission" / "tech_center_comission" if needed
--- broker commission per contract per side (RUB), added to every trade; 0 = off
--- (the QUIK trades table often has no broker commission; take it from the broker report)
-local BROKER_FEE = 0
-local FEE_FIELDS = { "exchange_comission", "clearing_comission" }
+-- Trades-table fields summed as fees. Matches the broker report (broker + exchange):
+--   exchange_comission = "Komissiya TS", broker_comission = "Komissiya brokera"
+-- optional: "clearing_comission" (Klmiringovaya), "tech_center_comission" (TC)
+local FEE_FIELDS = { "exchange_comission", "broker_comission" }
 local diagDone = false
 local function readPositions()
   local pos, order = {}, {}
