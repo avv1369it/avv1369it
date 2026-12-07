@@ -1,17 +1,17 @@
--- FutRisk.lua : futures risk/reward calculator (script: Services -> Lua scripts -> Add -> Run)
--- For each position in POSITIONS shows potential loss at stop, profit at take, R:R, margin.
--- Money = price distance / SEC_PRICE_STEP * STEPPRICE * qty (values from the QUIK params table).
+-- FutRisk.lua : futures risk/reward from the QUIK trades table (Services -> Lua scripts -> Add -> Run)
+-- Position (net qty, average entry) and commissions come from the "Trades" table;
+-- price step / step price / last come from the futures current-trades parameters.
+-- You only set your STOP and TAKE levels in LEVELS below.
 
 local CLASS_CODE = "SPBFUT"
 local REFRESH_MS = 1000
-local FEE        = 0          -- commission per contract per side, rubles (0 = ignore)
 local TAB_NAME   = "Fut_risk"
+local EXIT_FEE   = true   -- add expected exit commission (same per-contract fee as on entry)
 
--- side: "long" / "short"; entry = 0 -> current last price
--- stop / take: price levels (0 = not set); qty: contracts
-local POSITIONS = {
-  { sec = "SiH7", side = "long",  entry = 0, stop = 0, take = 0, qty = 1 },
-  -- { sec = "BRG7", side = "short", entry = 75.50, stop = 76.20, take = 73.80, qty = 2 },
+-- price levels per ticker (0 / missing = not set)
+local LEVELS = {
+  SiH7 = { stop = 0, take = 0 },
+  -- BRG7 = { stop = 76.20, take = 73.80 },
 }
 
 local running = true
@@ -22,42 +22,73 @@ local function num(sec, par)
   return r and tonumber(r.param_value) or 0
 end
 
-local function money(p, price)
-  local step, sp = num(p.sec, "SEC_PRICE_STEP"), num(p.sec, "STEPPRICE")
-  if step <= 0 or sp <= 0 then return nil end
-  local dir = (p.side == "short") and -1 or 1
-  local gross = (price - p.entry_) * dir / step * sp * p.qty
-  return gross - FEE * 2 * p.qty
+-- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
+local function readPositions()
+  local pos, order = {}, {}
+  for i = 0, getNumberOf("trades") - 1 do
+    local t = getItem("trades", i)
+    if t and t.class_code == CLASS_CODE then
+      local p = pos[t.sec_code]
+      if not p then p = { buy = 0, sell = 0, bcost = 0, scost = 0, fee = 0, n = 0 }; pos[t.sec_code] = p; order[#order + 1] = t.sec_code end
+      local sell = bit.band(t.flags, 4) ~= 0
+      if sell then p.sell = p.sell + t.qty; p.scost = p.scost + t.price * t.qty
+      else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
+      p.fee = p.fee + (t.exchange_comission or 0) + (t.clearing_comission or 0)
+      p.n = p.n + t.qty
+    end
+  end
+  return pos, order
 end
 
 local function f(v, d) return v and string.format("%." .. (d or 0) .. "f", v) or "-" end
 
 local function createTable()
   tid = AllocTable()
-  local cols = { "Ticker", "Side", "Qty", "Entry", "Last", "Stop", "Take",
-                 "Loss at stop, RUB", "Profit at take, RUB", "R:R", "Now P/L, RUB", "Margin, RUB" }
-  for i, c in ipairs(cols) do AddColumn(tid, i, c, true, QTABLE_STRING_TYPE, i >= 8 and 18 or 10) end
+  local cols = { "Ticker", "Side", "Qty", "Entry (avg)", "Last", "Stop", "Take",
+                 "Loss at stop, RUB", "Profit at take, RUB", "R:R", "Now P/L, RUB", "Fees, RUB" }
+  for i, c in ipairs(cols) do AddColumn(tid, i, c, true, QTABLE_STRING_TYPE, i >= 8 and 18 or 11) end
   CreateWindow(tid)
   SetWindowCaption(tid, TAB_NAME)
-  for _ = 1, #POSITIONS do InsertRow(tid, -1) end
 end
 
 local function draw()
-  local RED, GREEN, WHITE = RGB(250, 150, 150), RGB(150, 230, 150), RGB(255, 255, 255)
-  for i, p in ipairs(POSITIONS) do
-    local last = num(p.sec, "LAST")
-    p.entry_ = (p.entry > 0) and p.entry or last
-    local loss = p.stop > 0 and money(p, p.stop) or nil
-    local prof = p.take > 0 and money(p, p.take) or nil
-    local now  = last > 0 and money(p, last) or nil
-    local rr = (loss and prof and loss < 0) and (prof / -loss) or nil
-    local margin = num(p.sec, p.side == "short" and "SELLDEPO" or "BUYDEPO") * p.qty
-    local vals = { p.sec, p.side, tostring(p.qty), f(p.entry_, 4), f(last, 4), f(p.stop > 0 and p.stop or nil, 4),
-                   f(p.take > 0 and p.take or nil, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(margin) }
+  local RED, GREEN, BLACK = RGB(250, 150, 150), RGB(150, 230, 150), RGB(0, 0, 0)
+  local pos, order = readPositions()
+  local rows = {}
+  for _, sec in ipairs(order) do
+    local p = pos[sec]
+    local net = p.buy - p.sell
+    if net ~= 0 then rows[#rows + 1] = { sec = sec, p = p, net = net } end
+  end
+  local have = GetTableSize(tid) or 0
+  for _ = have + 1, #rows do InsertRow(tid, -1) end
+  for r = have, #rows + 1, -1 do DeleteRow(tid, r) end
+
+  for i, row in ipairs(rows) do
+    local p, net = row.p, row.net
+    local long = net > 0
+    local qty = math.abs(net)
+    local entry = long and (p.bcost / p.buy) or (p.scost / p.sell)
+    local last = num(row.sec, "LAST")
+    local step, sp = num(row.sec, "SEC_PRICE_STEP"), num(row.sec, "STEPPRICE")
+    local lv = LEVELS[row.sec] or {}
+    local feePer = p.n > 0 and p.fee / p.n or 0
+    local fees = feePer * qty * (EXIT_FEE and 2 or 1)
+    local dir = long and 1 or -1
+    local function pl(price)
+      if step <= 0 or sp <= 0 then return nil end
+      return (price - entry) * dir / step * sp * qty - fees
+    end
+    local stop = (lv.stop or 0) > 0 and lv.stop or nil
+    local take = (lv.take or 0) > 0 and lv.take or nil
+    local loss, prof = stop and pl(stop), take and pl(take)
+    local now = last > 0 and pl(last) or nil
+    local rr = (loss and prof and loss < 0) and prof / -loss or nil
+    local vals = { row.sec, long and "long" or "short", tostring(qty), f(entry, 4), f(last, 4),
+                   f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2) }
     for c, v in ipairs(vals) do SetCell(tid, i, c, v) end
-    SetColor(tid, i, 8, RED, RGB(0, 0, 0), RED, RGB(0, 0, 0))
-    SetColor(tid, i, 9, GREEN, RGB(0, 0, 0), GREEN, RGB(0, 0, 0))
-    if last <= 0 then SetCell(tid, i, 5, "no data") end
+    SetColor(tid, i, 8, RED, BLACK, RED, BLACK)
+    SetColor(tid, i, 9, GREEN, BLACK, GREEN, BLACK)
   end
 end
 
