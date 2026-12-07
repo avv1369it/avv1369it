@@ -39,7 +39,8 @@ local function num(sec, par)
 end
 
 -- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
-local FEE_FIELDS = { "exchange_comission", "clearing_comission" }  -- fields of the trades table summed as fees
+-- fields of the trades table summed as fees; add "broker_comission" / "tech_center_comission" if needed
+local FEE_FIELDS = { "exchange_comission", "clearing_comission" }
 local diagDone = false
 local function readPositions()
   local pos, order = {}, {}
@@ -53,7 +54,7 @@ local function readPositions()
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
       local fee = 0
       for _, k in ipairs(FEE_FIELDS) do fee = fee + (tonumber(t[k]) or 0) end
-      if not diagDone then
+      if false and not diagDone then
         diagDone = true
         local parts = {}
         for k, v in pairs(t) do
