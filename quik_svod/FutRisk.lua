@@ -2,18 +2,33 @@
 -- Position (net qty, average entry) and commissions come from the "Trades" table;
 -- price step / step price / last come from the futures current-trades parameters.
 -- STOP / TAKE are taken from your active stop-orders (stop_orders table);
--- if there is none for the ticker, the manual LEVELS below are used.
+-- if there is none for the ticker, manual levels are used.
+-- Manual input in the table: click a Stop or Take cell, type the price (digits and . or ,),
+-- Enter = save, Esc = cancel, Delete = clear. Saved to futrisk_levels.lua next to the script.
 
 local CLASS_CODE = "SPBFUT"
 local REFRESH_MS = 1000
 local TAB_NAME   = "Fut_risk"
 local EXIT_FEE   = true   -- add expected exit commission (same per-contract fee as on entry)
 
--- manual fallback levels per ticker (0 / missing = not set)
-local LEVELS = {
-  SiH7 = { stop = 0, take = 0 },
-  -- BRG7 = { stop = 76.20, take = 73.80 },
-}
+local LEVELS_FILE = getScriptPath() .. "\\futrisk_levels.lua"
+local LEVELS = {}          -- sec -> { stop =, take = }
+do
+  local chunk = loadfile(LEVELS_FILE)
+  if chunk then local ok, t = pcall(chunk); if ok and type(t) == "table" then LEVELS = t end end
+end
+local function saveLevels()
+  local fh = io.open(LEVELS_FILE, "w")
+  if not fh then message("FutRisk: cannot write " .. LEVELS_FILE, 2); return end
+  fh:write("return {\n")
+  for sec, l in pairs(LEVELS) do
+    fh:write(string.format(" [%q]={stop=%s,take=%s},\n", sec, tostring(l.stop or 0), tostring(l.take or 0)))
+  end
+  fh:write("}\n"); fh:close()
+end
+
+local shown = {}           -- row -> sec (for clicks)
+local edit = nil           -- { sec=, field="stop"/"take", buf="" }
 
 local running = true
 local tid = nil
@@ -75,6 +90,36 @@ local function createTable()
   for i, c in ipairs(cols) do AddColumn(tid, i, c, true, QTABLE_STRING_TYPE, i >= 8 and 18 or 11) end
   CreateWindow(tid)
   SetWindowCaption(tid, TAB_NAME)
+  SetTableNotificationCallback(tid, function(t, msg, par1, par2)
+    if msg == QTABLE_LBUTTONDOWN then
+      local sec = shown[par1]
+      if sec and (par2 == 6 or par2 == 7) then
+        edit = { sec = sec, field = (par2 == 6) and "stop" or "take", buf = "" }
+      else
+        edit = nil
+      end
+    elseif edit and msg == QTABLE_CHAR then
+      local ch = string.char(par2 % 256)
+      if ch:match("[%d%.,]") then edit.buf = edit.buf .. ch:gsub(",", ".") end
+    elseif edit and msg == QTABLE_VKEY then
+      if par2 == 13 then
+        local v = tonumber(edit.buf)
+        if v then
+          LEVELS[edit.sec] = LEVELS[edit.sec] or {}
+          LEVELS[edit.sec][edit.field] = v
+          saveLevels()
+        end
+        edit = nil
+      elseif par2 == 27 then edit = nil
+      elseif par2 == 8 then edit.buf = edit.buf:sub(1, -2)
+      elseif par2 == 46 then
+        LEVELS[edit.sec] = LEVELS[edit.sec] or {}
+        LEVELS[edit.sec][edit.field] = 0
+        saveLevels(); edit = nil
+      end
+    end
+    return 1
+  end)
 end
 
 local function draw()
@@ -90,7 +135,9 @@ local function draw()
   for _ = have + 1, #rows do InsertRow(tid, -1) end
   for r = have, #rows + 1, -1 do DeleteRow(tid, r) end
 
+  shown = {}
   for i, row in ipairs(rows) do
+    shown[i] = row.sec
     local p, net = row.p, row.net
     local long = net > 0
     local qty = math.abs(net)
@@ -110,12 +157,15 @@ local function draw()
     local src = (stop or take) and "orders" or "manual"
     if not stop and (lv.stop or 0) > 0 then stop = lv.stop end
     if not take and (lv.take or 0) > 0 then take = lv.take end
-    if src == "manual" and not (stop or take) then src = "-" end
+    if src == "manual" and not (stop or take) then src = "click Stop/Take to enter" end
     local loss, prof = stop and pl(stop), take and pl(take)
     local now = last > 0 and pl(last) or nil
     local rr = (loss and prof and loss < 0) and prof / -loss or nil
     local vals = { row.sec, long and "long" or "short", tostring(qty), f(entry, 4), f(last, 4),
                    f(stop, 4), f(take, 4), f(loss), f(prof), rr and f(rr, 2) or "-", f(now), f(fees, 2), src }
+    if edit and edit.sec == row.sec then
+      vals[edit.field == "stop" and 6 or 7] = edit.buf .. "_"
+    end
     for c, v in ipairs(vals) do SetCell(tid, i, c, v) end
     SetColor(tid, i, 8, RED, BLACK, RED, BLACK)
     SetColor(tid, i, 9, GREEN, BLACK, GREEN, BLACK)
