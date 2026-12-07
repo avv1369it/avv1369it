@@ -39,6 +39,8 @@ local function num(sec, par)
 end
 
 -- net position from trades table: sec -> {qty (+long/-short), cost, bq (qty of net side), fee, n}
+local FEE_FIELDS = { "exchange_comission", "clearing_comission" }  -- fields of the trades table summed as fees
+local diagDone = false
 local function readPositions()
   local pos, order = {}, {}
   for i = 0, getNumberOf("trades") - 1 do
@@ -49,7 +51,17 @@ local function readPositions()
       local sell = bit.band(t.flags, 4) ~= 0
       if sell then p.sell = p.sell + t.qty; p.scost = p.scost + t.price * t.qty
       else p.buy = p.buy + t.qty; p.bcost = p.bcost + t.price * t.qty end
-      local fee = (t.exchange_comission or 0) + (t.clearing_comission or 0)
+      local fee = 0
+      for _, k in ipairs(FEE_FIELDS) do fee = fee + (tonumber(t[k]) or 0) end
+      if not diagDone then
+        diagDone = true
+        local parts = {}
+        for k, v in pairs(t) do
+          if tostring(k):find("comis") or tostring(k):find("commis") then parts[#parts + 1] = k .. "=" .. tostring(v) end
+        end
+        table.sort(parts)
+        message("FutRisk fee fields of first trade: " .. table.concat(parts, "; "), 1)
+      end
       if sell then p.sfee = p.sfee + fee else p.bfee = p.bfee + fee end
     end
   end
