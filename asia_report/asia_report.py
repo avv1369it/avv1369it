@@ -20,6 +20,10 @@ HOURS_BACK = 18                  # take news not older than this
 MAX_PER_THEME = 5                # headlines per section (keeps the report at 1-2 pages)
 TRANSLATE_TO_RU = False          # True: translate headlines (pip install deep-translator)
 TIMEOUT = 15
+TG_TOKEN = os.environ.get("TG_TOKEN", "")      # bot token from @BotFather (or put it here)
+TG_CHAT = os.environ.get("TG_CHAT", "")        # chat id (your id or channel @name)
+TG_PROXY = os.environ.get("TG_PROXY", "")      # e.g. socks5h://127.0.0.1:1080 (pip install requests[socks]); empty = none
+TG_SEND_HTML = True                            # also attach the HTML file
 
 INDICES = [                      # (Yahoo symbol, name)
     ("^N225", "Nikkei 225 (Japan)"), ("^HSI", "Hang Seng (Hong Kong)"),
@@ -177,6 +181,46 @@ def to_html(md_text):
     return f"<!doctype html><meta charset='utf-8'><style>{css}</style>" + "\n".join(out)
 
 
+def tg_text(md_text):
+    out = []
+    for line in md_text.splitlines():
+        if line.startswith("|---") or line.startswith("| Index") or line.startswith("| Instrument"):
+            continue
+        if line.startswith("|"):
+            c = [x.strip() for x in line.strip("|").split("|")]
+            line = f"  {c[0]}: {c[1]} ({c[2]})"
+        else:
+            line = re.sub(r"\[link\]\(.*?\)", "", line)
+            line = line.replace("**", "").replace("*", "").replace("_", "")
+            line = re.sub(r"^#+\s*", "", line)
+        out.append(line.rstrip())
+    return "\n".join(out)
+
+
+def send_telegram(md_text, html_path):
+    if not (TG_TOKEN and TG_CHAT):
+        print("telegram: TG_TOKEN / TG_CHAT not set, skipped")
+        return
+    api = f"https://api.telegram.org/bot{TG_TOKEN}/"
+    px = {"https": TG_PROXY, "http": TG_PROXY} if TG_PROXY else None
+    text, chunks = tg_text(md_text), []
+    while text:                                   # Telegram limit is 4096 chars
+        cut = len(text) if len(text) <= 4000 else text.rfind("\n", 0, 4000)
+        chunks.append(text[:cut]); text = text[cut:].lstrip("\n")
+    try:
+        for ch in chunks:
+            r = requests.post(api + "sendMessage", data={"chat_id": TG_CHAT, "text": ch,
+                              "disable_web_page_preview": True}, proxies=px, timeout=30)
+            if not r.ok: print("telegram error:", r.text, file=sys.stderr); return
+        if TG_SEND_HTML:
+            with open(html_path, "rb") as f:
+                requests.post(api + "sendDocument", data={"chat_id": TG_CHAT},
+                              files={"document": f}, proxies=px, timeout=60)
+        print("telegram: sent")
+    except Exception as e:
+        print("telegram failed:", e, file=sys.stderr)
+
+
 def run_once():
     now, md = build()
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -184,6 +228,7 @@ def run_once():
     with open(base + ".md", "w", encoding="utf-8") as f: f.write(md)
     with open(base + ".html", "w", encoding="utf-8") as f: f.write(to_html(md))
     print("saved", base + ".md /.html")
+    send_telegram(md, base + ".html")
 
 
 def daemon():
