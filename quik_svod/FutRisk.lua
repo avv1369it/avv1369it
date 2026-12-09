@@ -34,6 +34,39 @@ local edit = nil           -- { sec=, field="stop"/"take", buf="" }
 local running = true
 local tid = nil
 
+-- Window position: saved next to the script, restored on start
+local POS_FILE = getScriptPath() .. "\\FutRisk_pos.txt"
+local WIN_X, WIN_Y, WIN_W, WIN_H = 0, 0, 1100, 300   -- used until a position is saved
+local posLast, posWarned = "", false
+local function loadPos()
+  local fh = io.open(POS_FILE, "r")
+  if not fh then return nil end
+  local x, y, w, h = fh:read("*a"):match("(-?%d+)%s+(-?%d+)%s+(%d+)%s+(%d+)")
+  fh:close()
+  if x then return tonumber(x), tonumber(y), tonumber(w), tonumber(h) end
+end
+local function applyPos()
+  if not tid then return end
+  local x, y, w, h = loadPos()
+  if not x then x, y, w, h = WIN_X, WIN_Y, WIN_W, WIN_H end
+  SetWindowPos(tid, x, y, w, h)
+end
+local function savePos()
+  if not tid then return end
+  local ok, top, left, bottom, right = pcall(GetWindowRect, tid)
+  if not ok then return end
+  if type(top) == "table" then top, left, bottom, right = top.top, top.left, top.bottom, top.right end
+  if not (top and left and bottom and right) or right <= left or bottom <= top then return end
+  local s = string.format("%d %d %d %d", left, top, right - left, bottom - top)
+  if s == posLast then return end
+  local fh, e = io.open(POS_FILE, "w")
+  if not fh then
+    if not posWarned then posWarned = true; message("Cannot write " .. POS_FILE .. ": " .. tostring(e), 2) end
+    return
+  end
+  fh:write(s); fh:close(); posLast = s
+end
+
 local function num(sec, par)
   local r = getParamEx(CLASS_CODE, sec, par)
   return r and tonumber(r.param_value) or 0
@@ -112,6 +145,7 @@ local function createTable()
   for i, c in ipairs(cols) do AddColumn(tid, i, c, true, QTABLE_STRING_TYPE, i >= 8 and 18 or 11) end
   CreateWindow(tid)
   SetWindowCaption(tid, TAB_NAME)
+  applyPos()
   SetTableNotificationCallback(tid, function(t, msg, par1, par2)
     if msg == QTABLE_LBUTTONDOWN then
       local sec = shown[par1]
@@ -219,15 +253,19 @@ end
 
 function OnStop()
   running = false
+  savePos()
   if tid then DestroyTable(tid); tid = nil end
   return 1000
 end
 
 function main()
   createTable()
+  sleep(500)
+  applyPos()   -- QUIK may ignore a position set right after CreateWindow
   while running do
     local ok, err = pcall(draw)
     if not ok then message("FutRisk error: " .. tostring(err), 3) end
+    savePos()
     sleep(REFRESH_MS)
   end
 end
