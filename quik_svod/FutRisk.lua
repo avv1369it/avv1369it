@@ -27,6 +27,7 @@ local function saveLevels()
   fh:write("}\n"); fh:close()
 end
 
+local rows_by = {}
 local shown = {}           -- row -> sec (for clicks)
 local edit = nil           -- { sec=, field="stop"/"take", buf="" }
 
@@ -45,6 +46,9 @@ local BROKER_PCT = 0.015
 -- Trades-table fields summed as fees: "Komissiya TS" matches the exchange fee in the report.
 -- optional: "clearing_comission", "tech_center_comission"
 local FEE_FIELDS = { "exchange_comission" }
+-- exchange fee per contract (RUB) used to ESTIMATE fees of positions carried from previous days
+-- (there are no trades for them in today's table); take the value from a broker report
+local EST_EXCH_FEE = 0
 local diagDone = false
 local function readPositions()
   local pos, order = {}, {}
@@ -142,13 +146,22 @@ end
 
 local function draw()
   local RED, GREEN, BLACK = RGB(250, 150, 150), RGB(150, 230, 150), RGB(0, 0, 0)
-  local pos, order = readPositions()
+  local pos = readPositions()
   local rows = {}
-  for _, sec in ipairs(order) do
-    local p = pos[sec]
-    local net = p.buy - p.sell
-    if net ~= 0 then rows[#rows + 1] = { sec = sec, p = p, net = net } end
+  -- open positions come from "Positions on client accounts (futures)": totalnet <> 0
+  for i = 0, getNumberOf("futures_client_holding") - 1 do
+    local h = getItem("futures_client_holding", i)
+    local net = h and tonumber(h.totalnet) or 0
+    if net ~= 0 then
+      local r = rows_by[h.sec_code]
+      if r then r.net = r.net + net
+      else
+        r = { sec = h.sec_code, net = net, avg = tonumber(h.avrposnprice) or 0, p = pos[h.sec_code] }
+        rows_by[h.sec_code] = r; rows[#rows + 1] = r
+      end
+    end
   end
+  rows_by = {}
   local have = GetTableSize(tid) or 0
   for _ = have + 1, #rows do InsertRow(tid, -1) end
   for r = have, #rows + 1, -1 do DeleteRow(tid, r) end
@@ -156,15 +169,27 @@ local function draw()
   shown = {}
   for i, row in ipairs(rows) do
     shown[i] = row.sec
-    local p, net = row.p, row.net
+    local net = row.net
     local long = net > 0
     local qty = math.abs(net)
-    local entry = long and (p.bcost / p.buy) or (p.scost / p.sell)
+    local p = row.p
+    -- entry: effective price from the holdings table; fallback = average of today's trades
+    local entry = row.avg
+    if entry <= 0 and p then entry = long and (p.buy > 0 and p.bcost / p.buy or 0) or (p.sell > 0 and p.scost / p.sell or 0) end
     local last = num(row.sec, "LAST")
     local step, sp = num(row.sec, "SEC_PRICE_STEP"), num(row.sec, "STEPPRICE")
     local lv = LEVELS[row.sec] or {}
     -- only trades in the direction of the position (entries); fee per contract scaled to the open qty
-    local entryFee = (long and p.bfee / p.buy or p.sfee / p.sell) * qty
+    local entryFee
+    local tq, tf = 0, 0
+    if p then
+      tq, tf = long and p.buy or p.sell, long and p.bfee or p.sfee
+    end
+    if tq > 0 then entryFee = tf / tq * qty          -- real fees of today's entry trades
+    else                                              -- carried position: estimate
+      local perContract = (step > 0 and sp > 0) and entry / step * sp or 0
+      entryFee = (perContract * BROKER_PCT / 100 + EST_EXCH_FEE) * qty
+    end
     local fees = entryFee * (EXIT_FEE and 2 or 1)
     local dir = long and 1 or -1
     local function pl(price)
